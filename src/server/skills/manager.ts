@@ -4,6 +4,7 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import AdmZip from 'adm-zip';
 import type { Knex } from 'knex';
 import { assertSafePublicUrl, resolveWithinWorkspace } from '../services/security.ts';
+import { logger } from '../config/logger.ts';
 
 export interface ParsedSkill {
   name: string;
@@ -120,6 +121,7 @@ export class SkillsManager {
         await this.db('skills').where({ id: row.id }).del();
       }
     }
+    logger.info('SKILLS', `Synced ${discoveredSlugs.size} skill(s) from disk`);
   }
 
   startWatching(): void {

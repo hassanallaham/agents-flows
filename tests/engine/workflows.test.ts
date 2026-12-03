@@ -222,4 +222,122 @@ describe('Multi-Agent Workflows, Memory Scoping, Subagents & Skills', () => {
     expect(toolMsgs[1].status).toBe('completed');
     expect(toolMsgs[2].content).toContain('Check edge cases.');
   });
+
+  it('allows message_to to complete even when sub-agent execution exceeds leaf tool_timeout_ms', async () => {
+    const { db } = runtime.dbCtx;
+    await db('settings')
+      .where({ key: 'engine_limits' })
+      .update({ value: JSON.stringify({ max_tool_steps: 25, max_delegation_depth: 5, tool_timeout_ms: 80 }) });
+
+    const model = await db('models').where({ type: 'llm' }).first();
+    const [callerId] = await db('agents').insert({
+      name: 'Manager',
+      description: 'Asks reviewer',
+      model: model.id,
+    });
+    const [reviewerId] = await db('agents').insert({
+      name: 'Reviewer',
+      description: 'Reviews slower than 80ms',
+      model: model.id,
+    });
+
+    await db('agent_contacts').insert({ agent: callerId, contact: reviewerId });
+    const msgTool = await db('tools').where({ name: 'message_to' }).first();
+    await db('agents_tools').insert({ agent: callerId, tool: msgTool.id });
+
+    const [teamId] = await db('teams').insert({
+      name: 'SlowPeerTeam',
+      workflow_type: 'orchestrator',
+      entry_agent: callerId,
+    });
+    await db('teams_agents').insert([
+      { team: teamId, agent: callerId, position: 0 },
+      { team: teamId, agent: reviewerId, position: 1 },
+    ]);
+    const [sessionId] = await db('sessions').insert({ title: 'Message Timeout Fix', team: teamId });
+
+    enqueueFakeResponses(
+      { toolCalls: [{ name: 'message_to', arguments: { agent: 'Reviewer', text: 'Please review PR #42' } }] },
+      { content: 'Looks solid after deep review across multiple chunks.', delayMs: 45 },
+      { content: 'Reviewer signed off: Looks solid.' },
+    );
+
+    const out = await runtime.engine.runSessionPrompt(sessionId, 'Check PR #42');
+    expect(out.output).toBe('Reviewer signed off: Looks solid.');
+
+    const toolMsg = await db('messages').where({ session: sessionId, role: 'tool', name: 'message_to' }).first();
+    expect(toolMsg.status).toBe('completed');
+    expect(toolMsg.content).toContain('Looks solid after deep review');
+  });
+
+  it('seeds all 4 real-world workflow examples including Software Company and Critique Agent teams', async () => {
+    const demoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-demo-'));
+    const demoRuntime = await createAppRuntime({
+      dbFilename: ':memory:',
+      customRoot: demoDir,
+      watchFiles: false,
+      seedOptions: { includeFakeProvider: true, includeDemoTeam: true, workspaceRoot: demoDir },
+    });
+
+    try {
+      const { db } = demoRuntime.dbCtx;
+      const teams = await db('teams').select('*');
+      const types = new Set(teams.map((t: any) => t.workflow_type));
+      expect(types).toEqual(new Set(['orchestrator', 'sequential', 'router', 'custom_dag']));
+
+      const swTeam = teams.find((t: any) => t.name.includes('ApexSoft Engineering'));
+      const critiqueSeqTeam = teams.find((t: any) => t.name.includes('Editorial & Critique Studio'));
+      const routerTeam = teams.find((t: any) => t.name.includes('Product Operations Triage'));
+      const dagTeam = teams.find((t: any) => t.name.includes('Quality-Gated Review Loop'));
+
+      expect(swTeam).toBeDefined();
+      expect(critiqueSeqTeam).toBeDefined();
+      expect(routerTeam).toBeDefined();
+      expect(dagTeam).toBeDefined();
+
+      // Verify Engineering Manager can message QA & Security Reviewer in ApexSoft Engineering
+      const swSession = await db('sessions').where({ team: swTeam.id }).first();
+      expect(swSession).toBeDefined();
+      enqueueFakeResponses(
+        { toolCalls: [{ name: 'message_to', arguments: { agent: 'QA & Security Reviewer', text: 'Check rate limiter spec' } }] },
+        { content: 'Security review passed with 120 req/min limit.' },
+        { content: 'ApexSoft sprint plan approved by QA.' },
+      );
+      const swRes = await demoRuntime.engine.runSessionPrompt(swSession.id, 'Verify API rate limiter plan');
+      expect(swRes.output).toBe('ApexSoft sprint plan approved by QA.');
+
+      // Verify Critique Agent sequential pipeline executes all 3 stages
+      const seqSession = await db('sessions').where({ team: critiqueSeqTeam.id }).first();
+      enqueueFakeResponses(
+        { content: 'Initial Postmortem Draft' },
+        { content: '[MUST-FIX] Add exact UTC timestamps.' },
+        { content: 'Polished Postmortem with UTC timeline.' },
+      );
+      const seqRes = await demoRuntime.engine.runSessionPrompt(seqSession.id, 'Draft outage postmortem');
+      expect(seqRes.output).toBe('Polished Postmortem with UTC timeline.');
+
+      // Verify Router team hands off to specialist
+      const routerSession = await db('sessions').where({ team: routerTeam.id }).first();
+      enqueueFakeResponses(
+        { toolCalls: [{ name: 'route_to', arguments: { agent: 'Financial Analyst', rationale: 'Cloud spend question' } }] },
+        { content: 'Cloud spend margin is 80%.' },
+      );
+      const routerRes = await demoRuntime.engine.runSessionPrompt(routerSession.id, 'Analyze cloud spend spike');
+      expect(routerRes.output).toBe('Cloud spend margin is 80%.');
+
+      // Verify Custom DAG Critique team branches on REVISION_NEEDED
+      const dagSession = await db('sessions').where({ team: dagTeam.id }).first();
+      enqueueFakeResponses(
+        { content: 'Auth migration v1' },
+        { content: 'Missing token revocation.\nSTATUS: REVISION_NEEDED' },
+        { content: 'Hardened Auth migration v2 with token revocation.' },
+      );
+      const dagRes = await demoRuntime.engine.runSessionPrompt(dagSession.id, 'Propose auth migration');
+      expect(dagRes.output).toBe('Hardened Auth migration v2 with token revocation.');
+    } finally {
+      await demoRuntime.shutdown();
+      fs.rmSync(demoDir, { recursive: true, force: true });
+    }
+  });
 });
+

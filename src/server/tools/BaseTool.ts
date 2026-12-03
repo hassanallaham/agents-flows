@@ -32,6 +32,7 @@ export abstract class BaseTool<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
   abstract readonly description: string;
   abstract readonly inputsSchema: TInput;
   abstract readonly requireApproval: boolean;
+  readonly skipTimeout: boolean = false;
 
   requiresApprovalForInput(_input: z.infer<TInput>): boolean {
     return false;

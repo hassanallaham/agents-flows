@@ -1,5 +1,6 @@
 import express, { type Express } from 'express';
 import { ensureDirectories, resolveAppPaths, type AppPaths } from './config/env.ts';
+import { logger } from './config/logger.ts';
 import { createDatabase, type DbContext } from './db/database.ts';
 import { initializeSchema } from './db/schema.ts';
 import { seedDatabase, type SeedOptions } from './db/seed.ts';
@@ -41,16 +42,19 @@ export async function createAppRuntime(options: CreateAppOptions = {}): Promise<
     paths.dbPath = options.dbFilename;
   }
   ensureDirectories(paths);
+  logger.info('BOOT', `Database path: ${paths.dbPath}`);
 
   const dbCtx = createDatabase(paths.dbPath);
   await initializeSchema(dbCtx.db);
-  await seedDatabase(dbCtx.db, {
-    workspaceRoot: paths.rootDir,
-    ...(options.seedOptions || {}),
-  });
 
   const toolRegistry = new ToolRegistry(dbCtx.db, [paths.builtinToolsDir, paths.customToolsDir]);
   await toolRegistry.syncFromDisk();
+
+  await seedDatabase(dbCtx.db, {
+    workspaceRoot: paths.rootDir,
+    skillsDir: paths.skillsDir,
+    ...(options.seedOptions || {}),
+  });
 
   const skillsManager = new SkillsManager(dbCtx.db, paths.skillsDir);
   await skillsManager.syncFromDisk();
@@ -58,6 +62,7 @@ export async function createAppRuntime(options: CreateAppOptions = {}): Promise<
   if (options.watchFiles !== false) {
     toolRegistry.startWatching();
     skillsManager.startWatching();
+    logger.info('BOOT', 'File watchers active for tools & skills directories');
   }
 
   const mcpManager = new McpManager(dbCtx.db);
@@ -66,6 +71,16 @@ export async function createAppRuntime(options: CreateAppOptions = {}): Promise<
 
   const app = express();
   app.use(express.json({ limit: '5mb' }));
+
+  app.use('/api', (req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+      if (req.originalUrl === '/api/health' && res.statusCode < 400) return;
+      const elapsed = Date.now() - start;
+      logger.info('HTTP', `${req.method} ${req.originalUrl} -> ${res.statusCode} (${elapsed}ms)`);
+    });
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'agents-flows' });

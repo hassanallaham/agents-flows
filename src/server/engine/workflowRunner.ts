@@ -16,6 +16,7 @@ import type { BaseTool } from '../tools/BaseTool.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
 import { renderSystemPrompt } from './promptRenderer.ts';
 import type { RunBroker } from './sseBroker.ts';
+import { logger, truncateLog } from '../config/logger.ts';
 
 export interface EngineLimits {
   max_tool_steps: number;
@@ -253,6 +254,10 @@ export class WorkflowEngine {
     const { model, provider } = await this.resolveModelAndProvider(params.agent);
     const adapter = getLlmAdapter(provider.compatible_with as CompatibleWith);
     const toolMap = await this.buildAvailableTools(params.agent, params.extraRouterTool);
+    logger.info(
+      'AGENT',
+      `Invoking "${params.agent.name}" (session=#${params.sessionId}, depth=${params.delegationDepth}, model=${provider.name}/${model.name}, tools=${toolMap.size})`,
+    );
 
     // Contacts scoped to active team
     const contacts = await this.db('agent_contacts')
@@ -260,6 +265,13 @@ export class WorkflowEngine {
       .join('teams_agents', 'agents.id', 'teams_agents.agent')
       .where('agent_contacts.agent', params.agent.id)
       .andWhere('teams_agents.team', params.team.id)
+      .select('agents.name', 'agents.description');
+
+    const teamMembers = await this.db('teams_agents')
+      .join('agents', 'teams_agents.agent', 'agents.id')
+      .where('teams_agents.team', params.team.id)
+      .andWhereNot('agents.id', params.agent.id)
+      .orderBy('teams_agents.position', 'asc')
       .select('agents.name', 'agents.description');
 
     const skills = await this.db('agents_skills')
@@ -281,6 +293,7 @@ export class WorkflowEngine {
         workflow_type: params.team.workflow_type,
       },
       contacts,
+      teamMembers,
       skills: skills.map((s: any) => ({
         name: s.name,
         description: s.description,
@@ -355,8 +368,10 @@ export class WorkflowEngine {
       let emittedToolCalls: ToolCallPayload[] = [];
       let promptTokens = 0;
       let completionTokens = 0;
+      const llmStart = Date.now();
 
       try {
+        logger.info('LLM', `Streaming "${params.agent.name}" step ${steps} via ${provider.name}/${model.name} (history=${llmMessages.length})`);
         const stream = adapter.streamChat(
           {
             provider,
@@ -408,6 +423,7 @@ export class WorkflowEngine {
           }
         }
       } catch (err: any) {
+        logger.error('LLM', `"${params.agent.name}" failed on step ${steps}`, err);
         await this.db('messages').where({ id: assistantMsgId }).update({
           content: contentAcc || `Error: ${err.message}`,
           reasoning: reasoningAcc || null,
@@ -415,6 +431,12 @@ export class WorkflowEngine {
         });
         throw err;
       }
+
+      const llmMs = Date.now() - llmStart;
+      logger.info(
+        'LLM',
+        `Done "${params.agent.name}" step ${steps} (${llmMs}ms, tokens=${promptTokens}/${completionTokens}, toolCalls=${emittedToolCalls.map((t) => t.name).join(', ') || 'none'})`,
+      );
 
       await this.db('messages').where({ id: assistantMsgId }).update({
         content: contentAcc || null,
@@ -434,6 +456,7 @@ export class WorkflowEngine {
       let routed = false;
       for (const tc of emittedToolCalls) {
         if (params.signal.aborted) throw new Error('Execution aborted');
+        logger.info('TOOL', `"${params.agent.name}" -> ${tc.name}`, { args: tc.arguments });
 
         this.broker.emit(params.sessionId, 'tool_call', {
           messageId: assistantMsgId,
@@ -553,6 +576,7 @@ export class WorkflowEngine {
 
         let approvalNote: string | null = null;
         if (needsApproval) {
+          logger.info('APPROVAL', `Waiting for user approval on tool "${tc.name}" (msg #${toolMsgId}) called by "${params.agent.name}"`);
           this.broker.emit(params.sessionId, 'approval_required', {
             messageId: toolMsgId,
             toolCallId: tc.id,
@@ -593,79 +617,89 @@ export class WorkflowEngine {
         // Step 5: Execute tool
         let resultText = '';
         let finalStatus: 'completed' | 'error' = 'completed';
+        const toolStart = Date.now();
         try {
           if (toolEntry.kind === 'native' && toolEntry.nativeTool) {
-            resultText = await this.runWithTimeout(
-              toolEntry.nativeTool.execute(parsedInput, {
-                db: this.db,
-                paths: this.paths,
-                workspaceRoot: params.workspaceRoot,
-                sessionId: params.sessionId,
-                teamId: params.team.id,
-                callerAgent: {
-                  id: params.agent.id,
-                  name: params.agent.name,
-                  model: params.agent.model ?? null,
-                },
-                memoryOwnerId: params.memoryOwnerId,
-                delegationDepth: params.delegationDepth,
-                maxDelegationDepth: params.limits.max_delegation_depth,
-                invocationId: params.invocationId,
-                parentMessageId: toolMsgId,
-                signal: params.signal,
-                invokeAgent: async ({ targetAgentName, prompt: subPrompt, memoryOwnerId, bypassTeamCheck }) => {
-                  const targetAgent = await this.db('agents').where({ name: targetAgentName }).first();
-                  if (!targetAgent) {
-                    throw new Error(`Target agent "${targetAgentName}" does not exist.`);
+            const toolCtx = {
+              db: this.db,
+              paths: this.paths,
+              workspaceRoot: params.workspaceRoot,
+              sessionId: params.sessionId,
+              teamId: params.team.id,
+              callerAgent: {
+                id: params.agent.id,
+                name: params.agent.name,
+                model: params.agent.model ?? null,
+              },
+              memoryOwnerId: params.memoryOwnerId,
+              delegationDepth: params.delegationDepth,
+              maxDelegationDepth: params.limits.max_delegation_depth,
+              invocationId: params.invocationId,
+              parentMessageId: toolMsgId,
+              signal: params.signal,
+              invokeAgent: async ({ targetAgentName, prompt: subPrompt, memoryOwnerId, bypassTeamCheck }: {
+                targetAgentName: string;
+                prompt: string;
+                memoryOwnerId?: number;
+                bypassTeamCheck?: boolean;
+              }) => {
+                const targetAgent = await this.db('agents')
+                  .whereRaw('LOWER(name) = LOWER(?)', [targetAgentName.trim()])
+                  .first();
+                if (!targetAgent) {
+                  throw new Error(`Target agent "${targetAgentName}" does not exist.`);
+                }
+
+                if (!bypassTeamCheck) {
+                  const isContact = await this.db('agent_contacts')
+                    .where({ agent: params.agent.id, contact: targetAgent.id })
+                    .first();
+                  if (!isContact) {
+                    throw new Error(
+                      `Agent "${targetAgentName}" is not in "${params.agent.name}" contacts.`,
+                    );
                   }
-
-                  if (!bypassTeamCheck) {
-                    const isContact = await this.db('agent_contacts')
-                      .where({ agent: params.agent.id, contact: targetAgent.id })
-                      .first();
-                    if (!isContact) {
-                      throw new Error(
-                        `Agent "${targetAgentName}" is not in "${params.agent.name}" contacts.`,
-                      );
-                    }
-                    const inTeam = await this.db('teams_agents')
-                      .where({ team: params.team.id, agent: targetAgent.id })
-                      .first();
-                    if (!inTeam) {
-                      throw new Error(
-                        `Agent "${targetAgentName}" is not a member of team "${params.team.name}".`,
-                      );
-                    }
+                  const inTeam = await this.db('teams_agents')
+                    .where({ team: params.team.id, agent: targetAgent.id })
+                    .first();
+                  if (!inTeam) {
+                    throw new Error(
+                      `Agent "${targetAgentName}" is not a member of team "${params.team.name}".`,
+                    );
                   }
+                }
 
-                  const subInvocationId = crypto.randomUUID();
-                  this.broker.emit(params.sessionId, 'agent_handoff', {
-                    fromAgent: params.agent.name,
-                    toAgent: targetAgent.name,
-                    reason: tc.name,
-                    invocationId: subInvocationId,
-                  });
+                const subInvocationId = crypto.randomUUID();
+                logger.info('HANDOFF', `"${params.agent.name}" -> "${targetAgent.name}" (${tc.name})`);
+                this.broker.emit(params.sessionId, 'agent_handoff', {
+                  fromAgent: params.agent.name,
+                  toAgent: targetAgent.name,
+                  reason: tc.name,
+                  invocationId: subInvocationId,
+                });
 
-                  return this.invokeAgent({
-                    sessionId: params.sessionId,
-                    team: params.team,
-                    agent: targetAgent,
-                    prompt: subPrompt,
-                    invocationId: subInvocationId,
-                    isRootConversation: false,
-                    parentMessageId: toolMsgId,
-                    calledBy: params.agent.name,
-                    memoryOwnerId: memoryOwnerId ?? targetAgent.id,
-                    delegationDepth: params.delegationDepth + 1,
-                    limits: params.limits,
-                    workspaceRoot: params.workspaceRoot,
-                    signal: params.signal,
-                  });
-                },
-              }),
-              params.limits.tool_timeout_ms,
-              `Tool ${tc.name}`,
-            );
+                return this.invokeAgent({
+                  sessionId: params.sessionId,
+                  team: params.team,
+                  agent: targetAgent,
+                  prompt: subPrompt,
+                  invocationId: subInvocationId,
+                  isRootConversation: false,
+                  parentMessageId: toolMsgId,
+                  calledBy: params.agent.name,
+                  memoryOwnerId: memoryOwnerId ?? targetAgent.id,
+                  delegationDepth: params.delegationDepth + 1,
+                  limits: params.limits,
+                  workspaceRoot: params.workspaceRoot,
+                  signal: params.signal,
+                });
+              },
+            };
+
+            const execPromise = toolEntry.nativeTool.execute(parsedInput, toolCtx);
+            resultText = toolEntry.nativeTool.skipTimeout
+              ? await execPromise
+              : await this.runWithTimeout(execPromise, params.limits.tool_timeout_ms, `Tool ${tc.name}`);
           } else if (toolEntry.kind === 'mcp' && toolEntry.mcpId && toolEntry.mcpToolName) {
             resultText = await this.runWithTimeout(
               this.mcpManager.callTool(toolEntry.mcpId, toolEntry.mcpToolName, parsedInput || {}),
@@ -676,11 +710,14 @@ export class WorkflowEngine {
         } catch (err: any) {
           finalStatus = 'error';
           resultText = `Tool error: ${err.message || String(err)}`;
+          logger.error('TOOL', `"${tc.name}" failed for "${params.agent.name}"`, err);
         }
 
         if (approvalNote) {
           resultText = `${resultText}\n\n[User note: ${approvalNote}]`;
         }
+
+        logger.info('TOOL', `"${tc.name}" ${finalStatus} (${Date.now() - toolStart}ms): ${truncateLog(resultText, 120)}`);
 
         // Step 6: Save & emit tool result
         await this.db('messages').where({ id: toolMsgId }).update({
@@ -749,6 +786,12 @@ export class WorkflowEngine {
     const entryAgent =
       teamAgents.find((a: any) => a.id === team.entry_agent) || teamAgents[0];
 
+    const runStart = Date.now();
+    logger.info(
+      'RUN',
+      `Started session=#${sessionId} team="${team.name}" workflow=${team.workflow_type} entry="${entryAgent.name}" prompt="${truncateLog(userPrompt, 100)}"`,
+    );
+
     this.broker.emit(sessionId, 'run_started', {
       sessionId,
       runId,
@@ -779,6 +822,7 @@ export class WorkflowEngine {
           const stepAgent = teamAgents[i];
           const stepInvocationId = i === 0 ? runId : crypto.randomUUID();
           if (i > 0) {
+            logger.info('HANDOFF', `"${teamAgents[i - 1].name}" -> "${stepAgent.name}" (sequential_step ${i + 1}/${teamAgents.length})`);
             this.broker.emit(sessionId, 'agent_handoff', {
               fromAgent: teamAgents[i - 1].name,
               toAgent: stepAgent.name,
@@ -805,10 +849,16 @@ export class WorkflowEngine {
         output = currentInput;
       } else if (team.workflow_type === 'router') {
         let selectedAgentName = '';
+        const specialistsList = teamAgents
+          .filter((a: any) => a.id !== entryAgent.id)
+          .map((a: any) => `${a.name} (${a.description})`)
+          .join('; ');
         const routerTool: AvailableToolEntry = {
           kind: 'router',
           name: 'route_to',
-          description: 'Route the user request directly to the most suitable specialist agent in the team.',
+          description: specialistsList
+            ? `Route the user request directly to the most suitable specialist agent in the team. Available specialists: ${specialistsList}`
+            : 'Route the user request directly to the most suitable specialist agent in the team.',
           parameters: {
             type: 'object',
             properties: {
@@ -845,6 +895,7 @@ export class WorkflowEngine {
 
         if (selectedAgentName && specialist) {
           const specialistInv = crypto.randomUUID();
+          logger.info('HANDOFF', `"${entryAgent.name}" -> "${specialist.name}" (router_handoff)`);
           this.broker.emit(sessionId, 'agent_handoff', {
             fromAgent: entryAgent.name,
             toAgent: specialist.name,
@@ -923,6 +974,7 @@ export class WorkflowEngine {
 
             const nextAgent = teamAgents.find((a: any) => a.id === nextNode.agentId);
             if (nextAgent) {
+              logger.info('HANDOFF', `"${nodeAgent.name}" -> "${nextAgent.name}" (dag condition="${matchedEdge.condition || 'default'}")`);
               this.broker.emit(sessionId, 'agent_handoff', {
                 fromAgent: nodeAgent.name,
                 toAgent: nextAgent.name,
@@ -936,9 +988,11 @@ export class WorkflowEngine {
         }
       }
 
+      logger.info('RUN', `Completed session=#${sessionId} in ${Date.now() - runStart}ms (output=${output.length} chars)`);
       this.broker.emit(sessionId, 'done', { sessionId, status: 'completed' });
       return { runId, output };
     } catch (err: any) {
+      logger.error('RUN', `Failed session=#${sessionId} after ${Date.now() - runStart}ms`, err);
       this.broker.emit(sessionId, 'error', { message: err.message || String(err) });
       this.broker.emit(sessionId, 'done', { sessionId, status: 'error' });
       throw err;

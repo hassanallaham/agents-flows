@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { logger } from '../config/logger.ts';
 
 export interface ApprovalDecision {
   approved: boolean;
@@ -102,6 +103,9 @@ export class RunBroker {
     if (!run) return false;
     const pending = run.pendingApprovals.get(messageId);
     if (!pending) return false;
+    logger.info('APPROVAL', `Session #${sessionId} msg #${messageId} -> ${decision.approved ? 'APPROVED' : 'REJECTED'}`, {
+      note: decision.note || null,
+    });
     pending.resolve(decision);
     return true;
   }
@@ -109,6 +113,7 @@ export class RunBroker {
   stopRun(sessionId: number): boolean {
     const run = this.runs.get(sessionId);
     if (!run) return false;
+    logger.warn('RUN', `Stop requested for session #${sessionId} (runId=${run.runId})`);
     run.abortController.abort(new Error('Stopped by user'));
     for (const p of run.pendingApprovals.values()) {
       p.reject(new Error('Run stopped by user'));

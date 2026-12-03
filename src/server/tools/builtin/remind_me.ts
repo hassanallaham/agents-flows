@@ -11,6 +11,7 @@ class RemindMeTool extends BaseTool<typeof schema> {
     'Ask the system memories_agent to store, retrieve, update, or delete memories on your behalf.';
   readonly inputsSchema = schema;
   readonly requireApproval = false;
+  readonly skipTimeout = true;
 
   async execute(input: z.infer<typeof schema>, ctx: ToolExecutionContext): Promise<string> {
     return ctx.invokeAgent({

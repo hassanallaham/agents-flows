@@ -32,6 +32,7 @@ export function createDatabase(filename: string): DbContext {
       afterCreate: (conn: Database.Database, done: (err: Error | null, conn: Database.Database) => void) => {
         try {
           conn.pragma('foreign_keys = ON');
+          conn.pragma('busy_timeout = 5000');
           if (filename !== ':memory:') {
             conn.pragma('journal_mode = WAL');
           }

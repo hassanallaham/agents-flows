@@ -148,7 +148,7 @@ export function SettingsView() {
             <Field label="Max Delegation Depth">
               <input type="number" min={1} max={20} value={maxDelegationDepth} onChange={(e) => setMaxDelegationDepth(Number(e.target.value))} className={`${inputClass} font-mono`} />
             </Field>
-            <Field label="Tool Timeout (ms)">
+            <Field label="Leaf Tool Timeout (ms)" hint="Applies to shell, file, web, and MCP calls">
               <input type="number" min={1000} step={1000} value={toolTimeoutMs} onChange={(e) => setToolTimeoutMs(Number(e.target.value))} className={`${inputClass} font-mono`} />
             </Field>
           </div>

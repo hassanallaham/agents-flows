@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Knex } from 'knex';
+import { logger } from '../config/logger.ts';
 
 export interface McpRow {
   id: number;
@@ -50,12 +51,14 @@ export class McpManager {
     for (const [id, entry] of this.pool.entries()) {
       if (now - entry.lastUsed > this.idleTimeoutMs) {
         this.pool.delete(id);
+        logger.info('MCP', `Evicting idle MCP client #${id}`);
         await entry.client.close().catch(() => {});
       }
     }
   }
 
   private async connectRow(row: McpRow): Promise<Client> {
+    logger.info('MCP', `Connecting to "${row.name}" via ${row.transport}`);
     const client = new Client({ name: 'agents-flows', version: '1.0.0' }, { capabilities: {} });
 
     if (row.transport === 'stdio') {
@@ -121,6 +124,7 @@ export class McpManager {
       cached_tools: JSON.stringify(tools),
       updated_at: this.db.fn.now(),
     });
+    logger.info('MCP', `Synced ${tools.length} tool(s) from MCP #${mcpId}`);
     return tools;
   }
 
@@ -135,6 +139,7 @@ export class McpManager {
       }
       return JSON.stringify(res);
     } catch (err) {
+      logger.warn('MCP', `Tool "${toolName}" failed on MCP #${mcpId}, reconnecting once`);
       // One reconnect retry in case stdio/remote transport dropped
       await this.closeClient(mcpId);
       client = await this.getClient(mcpId);

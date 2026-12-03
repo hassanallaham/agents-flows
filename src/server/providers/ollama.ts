@@ -42,7 +42,7 @@ export class OllamaAdapter implements BaseLlmAdapter {
           })),
         });
       } else if (msg.role === 'tool') {
-        messages.push({ role: 'tool', content: msg.content ?? '' });
+        messages.push({ role: 'tool', tool_name: msg.name || undefined, content: msg.content ?? '' });
       } else {
         messages.push({ role: msg.role, content: msg.content ?? '' });
       }
@@ -130,10 +130,21 @@ export class OllamaAdapter implements BaseLlmAdapter {
         }
         if (Array.isArray(parsed.message?.tool_calls)) {
           for (const tc of parsed.message.tool_calls) {
+            let parsedArgs: Record<string, unknown> = {};
+            const rawArgs = tc.function?.arguments;
+            if (typeof rawArgs === 'string') {
+              try {
+                parsedArgs = JSON.parse(rawArgs) as Record<string, unknown>;
+              } catch {
+                parsedArgs = { _raw: rawArgs };
+              }
+            } else if (rawArgs && typeof rawArgs === 'object') {
+              parsedArgs = rawArgs as Record<string, unknown>;
+            }
             collectedTools.push({
               id: `ollama_call_${crypto.randomUUID().slice(0, 8)}`,
               name: tc.function?.name || '',
-              arguments: (tc.function?.arguments || {}) as Record<string, unknown>,
+              arguments: parsedArgs,
             });
           }
         }

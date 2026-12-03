@@ -11,6 +11,7 @@ class MessageToTool extends BaseTool<typeof schema> {
   readonly description = 'Send a question or message synchronously to another agent in your contacts and receive its reply.';
   readonly inputsSchema = schema;
   readonly requireApproval = false;
+  readonly skipTimeout = true;
 
   async execute(input: z.infer<typeof schema>, ctx: ToolExecutionContext): Promise<string> {
     return ctx.invokeAgent({

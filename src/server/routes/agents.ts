@@ -154,6 +154,7 @@ export function createAgentsRouter(db: Knex): Router {
         agent: { id: 0, name: body.agent_name, description: body.agent_description },
         team: team || { id: 0, name: 'Sample Team', description: null, workflow_type: 'orchestrator' },
         contacts,
+        teamMembers: contacts,
         skills: skills.map((s: any) => ({ ...s, has_scripts: Boolean(s.has_scripts) })),
         tools,
         outputSchema: body.output_schema ?? null,

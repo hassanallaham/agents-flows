@@ -12,6 +12,7 @@ class DelegateToTool extends BaseTool<typeof schema> {
   readonly description = 'Delegate a task synchronously to another agent in your contacts and receive its result.';
   readonly inputsSchema = schema;
   readonly requireApproval = false;
+  readonly skipTimeout = true;
 
   async execute(input: z.infer<typeof schema>, ctx: ToolExecutionContext): Promise<string> {
     const prompt = input.context

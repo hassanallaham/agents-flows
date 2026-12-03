@@ -5,6 +5,7 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import type { Knex } from 'knex';
 import { BaseTool, zodSchemaToJsonSchema } from './BaseTool.ts';
 import { assignMemoryToolsToMemoriesAgent } from '../db/seed.ts';
+import { logger } from '../config/logger.ts';
 
 export class ToolRegistry {
   private readonly db: Knex;
@@ -52,7 +53,7 @@ export class ToolRegistry {
             discovered.set(instance.name, { instance, sourcePath: fullPath });
           }
         } catch (err) {
-          console.error(`Failed loading tool file ${fullPath}:`, err);
+          logger.error('TOOLS', `Failed loading tool file ${fullPath}`, err);
         }
       }
     }
@@ -90,6 +91,7 @@ export class ToolRegistry {
     }
 
     await assignMemoryToolsToMemoriesAgent(this.db);
+    logger.info('TOOLS', `Synced ${this.tools.size} tool(s) from disk`);
   }
 
   startWatching(): void {

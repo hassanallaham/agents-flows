@@ -18,6 +18,21 @@ function resolveGeminiApiKey(provider: ProviderConfig): string {
   return key;
 }
 
+function sanitizeGeminiSchema(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(sanitizeGeminiSchema);
+  }
+  if (node && typeof node === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (k === '$schema' || k === 'additionalProperties') continue;
+      out[k] = sanitizeGeminiSchema(v);
+    }
+    return out;
+  }
+  return node;
+}
+
 export class GoogleGeminiAdapter implements BaseLlmAdapter {
   async listModels(provider: ProviderConfig): Promise<DiscoveredModel[]> {
     const apiKey = resolveGeminiApiKey(provider);
@@ -66,32 +81,42 @@ export class GoogleGeminiAdapter implements BaseLlmAdapter {
         }
         contents.push({ role: 'model', parts: parts.length ? parts : [{ text: '' }] });
       } else if (msg.role === 'tool') {
-        contents.push({
-          role: 'user',
-          parts: [
-            {
-              functionResponse: {
-                name: msg.name || 'tool',
-                response: { result: msg.content ?? '' },
-              },
-            },
-          ],
-        });
+        const fnRespPart = {
+          functionResponse: {
+            name: msg.name || 'tool',
+            response: { result: msg.content ?? '' },
+          },
+        };
+        const prev = contents[contents.length - 1];
+        if (prev && prev.role === 'user' && prev.parts.some((p) => 'functionResponse' in p)) {
+          prev.parts.push(fnRespPart);
+        } else {
+          contents.push({ role: 'user', parts: [fnRespPart] });
+        }
       }
     }
 
-    const config: Record<string, unknown> = {};
+    const config: Record<string, unknown> = {
+      abortSignal: signal,
+      temperature: request.params.temperature,
+    };
     if (request.systemPrompt) {
       config.systemInstruction = request.systemPrompt;
     }
     if (request.params.max_tokens !== null) {
       config.maxOutputTokens = request.params.max_tokens;
     }
+    if (request.params.top_p !== null) {
+      config.topP = request.params.top_p;
+    }
+    if (request.params.top_k !== null) {
+      config.topK = request.params.top_k;
+    }
     if (request.params.output_type === 'json') {
       config.responseMimeType = 'application/json';
       if (request.params.output_schema) {
         try {
-          config.responseSchema = JSON.parse(request.params.output_schema);
+          config.responseSchema = sanitizeGeminiSchema(JSON.parse(request.params.output_schema));
         } catch {
           // Leave mimeType as json
         }
@@ -101,7 +126,7 @@ export class GoogleGeminiAdapter implements BaseLlmAdapter {
       const decls: FunctionDeclaration[] = request.tools.map((t) => ({
         name: t.name,
         description: t.description,
-        parameters: t.parameters as unknown as FunctionDeclaration['parameters'],
+        parameters: sanitizeGeminiSchema(t.parameters) as unknown as FunctionDeclaration['parameters'],
       }));
       config.tools = [{ functionDeclarations: decls }];
     }

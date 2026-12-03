@@ -19,6 +19,7 @@ export interface PromptTemplateContext {
     workflow_type: string;
   };
   contacts: Array<{ name: string; description: string }>;
+  teamMembers?: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; has_scripts: boolean }>;
   tools: Array<{ name: string; description: string }>;
   outputSchema: string | null;

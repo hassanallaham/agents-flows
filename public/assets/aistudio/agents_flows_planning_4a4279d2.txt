@@ -1,0 +1,197 @@
+App name: agents-flows
+description: "agents-flows" is a react SPA with express and sqlite database backend that gives the user the ability to easly and effectivly create teams of AI-agents with various types of workflows where the user can manage models providers, models, agents, agents tools, agents MCPs, agents skills, sessions,..etc. (and, in the next version, add agentic hybrid RAG to the  knoledgebase created in the first version supported by local files storage)
+
+Using node js, and the **latest version** of the following packages:
+express
+knex
+better-sqlite3
+sqlite-vec
+dotenv
+zod
+handlebars (use it to create agents system prompts templates)
+react
++ any other needed packages or dev/testing dependencies using **latest version**
+
+I want the app to be modular, extensible, and eazy to maintain SPA app named "teams-flows" where the user can manage:
+LLM's providers,
+LLMs,
+agents teams,
+agents, 
+tools, 
+MCPs, 
+skills,
+sessions
+sessions messages
+agents memories
+knowledgebase
+
+and later **in the next version** we will add agentic hybrid RAG system to the knowledgebase with  (medias=uploads) using sqlite-vec with reindexing when the embedding model is changed, add needed tools (knowledgebase articles will be taged and categorized markdown written by the user or as a result of parsing downloaded pdf and markdow files or fetched html files). 
+
+
+* providers:
+- id: autoincrement unique integer primary key
+- name: string unique not null
+- description: text default null
+- base_url: string not null
+- api_key: string (not encrypted)
+- compatible_with: string (enum one of: ["openai", "anthropic", "google", "none"])
+pre seeded with OpenAi, Anthropic, Google, llama cpp, LM Studio, Ollama
+
+* models:
+- id: autoincrement unique integer primary key
+- provider: integer not null indexed foriegn key refer to providers(id) on update cascade on delete cascade
+- type: string Enum(["llm", "embedder", "reranker"])
+- name: string indexed not null
+- context_size: integer not null
+- is_reasoner: boolean default true
+- has_vision_capability: boolean default false
+- trained_tool_calling: boolean default true
+- description: text default null
+Composed unique primary key (provider, name)
+
+Models are fetchable from provider (if provider supports fetching models)
+
+* agents:
+- id: autoincrement unique integer primary key
+- name: string unique not null
+- description: text not null (used to let other agent know about this agent capabilities)
+- model: integer not null indexed foriegn key refer to models(id) on update cascade on delete restrict
+- temperature: decimal not null default 0.5
+- max_tokens: integer default 32000
+- top_p: decimal default undefined
+- top_k: integr default undefined
+- min_p: decimal default undefined
+- repeat_penalty: decimal default undefined
+- presence_penalty: default undefined
+- output_schema: text
+- output_type: string Enum(["text", "json"])
+
+* agent_contacts:
+- agent: integer not null indexed foriegn key refer to agents(id) on update cascade on delete cascade
+- contact: integer not null indexed foriegn key refer to agents(id) on update cascade on delete cascade
+agent <> contact
+Composed unique primary key (provider, name)
+
+every agent can have many other agents as contacts which can send message to or delegate a task to
+
+* agents_memories:
+- id: autoincrement unique integer primary key
+- agent: integer not null indexed foriegn key refer to agents(id) on update cascade on delete cascade
+- category: string
+- tags: string:
+- memory: text not null
+Composed unique index(agent, memory)
+
+* teams:
+- id: autoincrement unique integer primary key
+- name: string unique not null 
+- description: text default null
+
+* teams_agents:
+- team: integer not null indexed foriegn key refer to teams(id) on update cascade on cascade
+- agent: integer not null indexed foriegn key refer to agents(id) on update cascade on restrict
+Composed unique primay key(team, agent)
+
+* sessions:
+- id: autoincrement unique integer primary key
+- title: string indexed not null
+- description: text default nul
+- team: integer not null indexed foriegn key refer to teams(id) on update cascade on delete restrict
+
+
+* messages: (you can modify this table design to make any needed relations)
+- id: autoincrement unique integer primary key
+- session: integer not null indexed foriegn key refer to teams(id) on update cascade on delete cascade
+- role: string Enum("user", "assistant", "tool")
+- name: string not null (name of the agent or the tool and "user")
+- called_by: string default null (when role = "tool" it must equal to the agent who called that tool)
+- created_at: datetime default now
+
+Important: In the chat view, the user should be able to see streaming in real time including tool calls and tools results and when a tool require approval the user can add optional text injected in the tool message that go back to the agent who called it.
+
+* tools: (tools are files in a special directory and this table is always in sync with them - syncronization happen at the start of the app and when a new tool is added to the tools folder - use watch)
+- id: autoincrement unique integer primary key
+- name: string unique not null
+- description: text default not null
+
+every tool's file include exported instance of BaseTool class that comply with the following schema:
+{
+    name: string unique,
+    description: text,
+    inputsSchema: inputs zod schema,
+    execute: async function to execute (required),
+    requireAproval: boolean not null (when true it pause befor executing 'previous' if any, activate a request to the user to accept or prevent running the execution with ability to add **optional** message injected in the tool messge content)
+}
+
+When an agent request a tool calling, the app:
+1- make sure it is available for that agent and it is present as one of its own tools, if not return back a message to notify the agent not to invent tools with reminder list of its own available tools.
+2- validate the inputs and if validation failed return back a message to notify the agent what validation errors and what the tool expect
+3- parse the inputs
+4- if require_approval = true, ask the user (if the user accepted continue, otherwize prevent execution) message optional user message injected in within the tool response 
+5-and execute tool's function
+6- return back the result tool message to the agent 
+
+pre-made tools:
+
+- delegate_to: used by agent to delegate a task to another agent in its own contacts (takes: agent)
+- message_to: used by agent to send question or return answer back to another agent in its own contacts (takes: agent and text)
+- bash: used by agent to execute commands (takes: command)
+- read_file (with optional start_line / end_line): used by agent to read all or part of a file in a given path. (takes: filePath, startLine(optional), endLine(optional))
+- list: used by agent to list files and folders in a given path (takes: directoryPath)
+- update_file (with optional start_line / end_line): used by agent to update all or part of a file in a given path (takes: filePath, text, startLine(optional), endLine(optional))
+- find_in_file: used by agent to find a given term or query in a file in a given path. (takes: filePath, query) return line number/s with the lines if found 
+- replace_in_file: used by agent to find and replace a given term or query with another in a file in a given path. (takes: filePath, old, new)
+- fetch_url (HTTP fetch + readable text/Markdown extraction): takes url and return its content parsed as markdown
+- search_web (backed by configurable search provider settings: Brave, Tavily, Serper, self-hosted SearXNG, or DuckDuckGo fallback).
+- create_subagent: used by agent to create subagent/s
+- add_memory: used by the agent to create a new memory record {category: optional, tags: optional, memo: required}
+- search_memories: used by the agent to search its own memories by keyword (category, tag, memory).
+- update_memory: used by the agent to update its own memories.
+- delete_memory: used by the agent to delete one of its own memories.
+- remind_me: a tool used by agent to ask memories_agent. (memories_agent: is a pre created agent that is responsible ONLY for managing agents memories and it has ONLY the tools needed for this purpose)
+- calculate: a tool used by agent to make arithmatic calculations.
+- knowledge_sql: a tool used by agent to manage knowledge base using sql (see bellow)
+
+* agents_tools:
+- agent: integer indexed foriegn key refer to agents(id) on update cascade on delete cascade
+- tool: integer indexed foriegn key refer to tools(id) on update cascade on delete cascade
+Composite unique primary key(agent, tool)
+
+Also I want a suggestion for good clever way to give skills to agents (skills will usually downloaded from the internet, or mrakdown files with related scripts made by the user)
+and I want a a suggestion for good clever way to give MCPs to agents (running locally and remotly in the cloud)
+* skills: 
+
+* agents_skills:
+
+* mcps:
+
+* agents_mcps: 
+
+# knowledge base tables can be used by human and by AI agent who has knowledge_sql tool:
+* categories: (branched)
+- id: autoincrement unique integer primary key
+- name: string unique not null
+- description: text default null
+- parent: integer default null foriegn key refer to categories(id) on update cascade on delete restrict
+parent <> id
+with suitable trigger so a category can not be repeated in its own branch 
+
+* tags:
+- id: autoincrement unique integer primary key
+- name: string unique not null
+- description: text default null
+
+* article:
+- id: autoincrement unique integer primary key
+- title: string unique not null
+- content: text default null
+- category: integer default null foriegn key refer to categories(id) on update cascade on delete restrict
+
+* articles_tags:
+article; integer default null foriegn key refer to articles(id) on update cascade on delete cascade
+tag: integer default null foriegn key refer to tags(id) on update cascade on delete cascade
+
+The UI must be a dashboard with left sidebar, with 2 themes dark and light (dark is the default), the design must be modern, **clean**, easy on eye, and the user of dark theme prefer blackish background with "Times New Roman" font with custom view for CREATE, UPDATE, LIST (with search/filters) 
+
+During development and testing use a fake llm provider. Write all tests in a floders named "tests" 
+

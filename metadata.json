@@ -1,0 +1,6 @@
+{
+  "name": "agents-flows",
+  "description": "Modular multi-agent orchestration studio for managing LLM providers, models, agents, workflows, tools, skills, MCP servers, sessions, memories, and knowledge bases.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

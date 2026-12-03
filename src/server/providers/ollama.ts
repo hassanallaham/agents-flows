@@ -163,4 +163,20 @@ export class OllamaAdapter implements BaseLlmAdapter {
     }
     yield { type: 'done' };
   }
+
+  async embed(provider: ProviderConfig, model: { name: string }, texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const base = provider.base_url.replace(/\/+$/, '');
+    const res = await fetch(`${base}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model.name, input: texts }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Ollama embed error (${res.status}): ${txt}`);
+    }
+    const data = (await res.json()) as { embeddings?: number[][] };
+    return data.embeddings || [];
+  }
 }

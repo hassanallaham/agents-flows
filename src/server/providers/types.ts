@@ -17,6 +17,7 @@ export interface ModelConfig {
   is_reasoner: boolean | number;
   has_vision_capability: boolean | number;
   trained_tool_calling: boolean | number;
+  dimensions?: number | null;
   description: string | null;
 }
 
@@ -75,12 +76,20 @@ export interface DiscoveredModel {
   is_reasoner: boolean;
   has_vision_capability: boolean;
   trained_tool_calling: boolean;
+  dimensions?: number | null;
   description: string | null;
+}
+
+export interface RerankResult {
+  index: number;
+  score: number;
 }
 
 export interface BaseLlmAdapter {
   listModels(provider: ProviderConfig): Promise<DiscoveredModel[]>;
   streamChat(request: ChatRequest, signal: AbortSignal): AsyncIterable<LlmStreamEvent>;
+  embed?(provider: ProviderConfig, model: ModelConfig, texts: string[]): Promise<number[][]>;
+  rerank?(provider: ProviderConfig, model: ModelConfig, query: string, documents: string[]): Promise<RerankResult[]>;
 }
 
 export function inferModelCapabilities(name: string): Omit<DiscoveredModel, 'name' | 'description'> {

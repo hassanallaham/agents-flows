@@ -1,5 +1,17 @@
 import type { Knex } from 'knex';
 
+async function hasColumn(db: Knex, table: string, column: string): Promise<boolean> {
+  const res = await db.raw(`PRAGMA table_info(${table});`);
+  const rows = Array.isArray(res) ? res : (res?.rows ?? []);
+  return rows.some((r: any) => r.name === column);
+}
+
+async function getColumnInfo(db: Knex, table: string, column: string): Promise<any | undefined> {
+  const res = await db.raw(`PRAGMA table_info(${table});`);
+  const rows = Array.isArray(res) ? res : (res?.rows ?? []);
+  return rows.find((r: any) => r.name === column);
+}
+
 export async function initializeSchema(db: Knex): Promise<void> {
   // Ensure connection is initialized and pragmas active
   await db.raw('PRAGMA foreign_keys = ON;');
@@ -27,10 +39,14 @@ export async function initializeSchema(db: Knex): Promise<void> {
       is_reasoner INTEGER NOT NULL DEFAULT 1 CHECK (is_reasoner IN (0, 1)),
       has_vision_capability INTEGER NOT NULL DEFAULT 0 CHECK (has_vision_capability IN (0, 1)),
       trained_tool_calling INTEGER NOT NULL DEFAULT 1 CHECK (trained_tool_calling IN (0, 1)),
+      dimensions INTEGER DEFAULT NULL,
       description TEXT DEFAULT NULL,
       UNIQUE (provider, name)
     );
   `);
+  if (!(await hasColumn(db, 'models', 'dimensions'))) {
+    await db.raw(`ALTER TABLE models ADD COLUMN dimensions INTEGER DEFAULT NULL;`);
+  }
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_models_provider ON models(provider);`);
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_models_name ON models(name);`);
 
@@ -105,20 +121,69 @@ export async function initializeSchema(db: Knex): Promise<void> {
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_agent_contacts_contact ON agent_contacts(contact);`);
 
   await db.raw(`
-    CREATE TABLE IF NOT EXISTS agents_memories (
+    CREATE TABLE IF NOT EXISTS agents_memory_configs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      agent INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE,
-      category TEXT DEFAULT NULL,
-      tags TEXT NOT NULL DEFAULT '[]',
-      memory TEXT NOT NULL,
-      memory_hash TEXT NOT NULL,
+      agent INTEGER NOT NULL UNIQUE REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE,
+      name TEXT NOT NULL DEFAULT 'Default Memory',
+      mode TEXT NOT NULL DEFAULT 'persistent' CHECK (mode IN ('persistent', 'session_buffer', 'hybrid')),
+      max_entries INTEGER NOT NULL DEFAULT 200 CHECK (max_entries > 0),
+      top_k INTEGER NOT NULL DEFAULT 5 CHECK (top_k > 0),
+      auto_recall INTEGER NOT NULL DEFAULT 1 CHECK (auto_recall IN (0, 1)),
+      embedder_model INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      reranker_model INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (agent, memory_hash)
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  await db.raw(`CREATE INDEX IF NOT EXISTS idx_agents_memories_agent ON agents_memories(agent);`);
-  await db.raw(`CREATE INDEX IF NOT EXISTS idx_agents_memories_category ON agents_memories(category);`);
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_memcfg_agent ON agents_memory_configs(agent);`);
+
+  await db.raw(`
+    CREATE TRIGGER IF NOT EXISTS trg_memcfg_embedder_insert
+    BEFORE INSERT ON agents_memory_configs
+    WHEN NEW.embedder_model IS NOT NULL
+    BEGIN
+      SELECT CASE
+        WHEN (SELECT type FROM models WHERE id = NEW.embedder_model) != 'embedder'
+        THEN RAISE(ABORT, 'Memory embedder_model must have type = embedder')
+      END;
+    END;
+  `);
+
+  await db.raw(`
+    CREATE TRIGGER IF NOT EXISTS trg_memcfg_embedder_update
+    BEFORE UPDATE OF embedder_model ON agents_memory_configs
+    WHEN NEW.embedder_model IS NOT NULL
+    BEGIN
+      SELECT CASE
+        WHEN (SELECT type FROM models WHERE id = NEW.embedder_model) != 'embedder'
+        THEN RAISE(ABORT, 'Memory embedder_model must have type = embedder')
+      END;
+    END;
+  `);
+
+  await db.raw(`
+    CREATE TRIGGER IF NOT EXISTS trg_memcfg_reranker_insert
+    BEFORE INSERT ON agents_memory_configs
+    WHEN NEW.reranker_model IS NOT NULL
+    BEGIN
+      SELECT CASE
+        WHEN (SELECT type FROM models WHERE id = NEW.reranker_model) != 'reranker'
+        THEN RAISE(ABORT, 'Memory reranker_model must have type = reranker')
+      END;
+    END;
+  `);
+
+  await db.raw(`
+    CREATE TRIGGER IF NOT EXISTS trg_memcfg_reranker_update
+    BEFORE UPDATE OF reranker_model ON agents_memory_configs
+    WHEN NEW.reranker_model IS NOT NULL
+    BEGIN
+      SELECT CASE
+        WHEN (SELECT type FROM models WHERE id = NEW.reranker_model) != 'reranker'
+        THEN RAISE(ABORT, 'Memory reranker_model must have type = reranker')
+      END;
+    END;
+  `);
 
   await db.raw(`
     CREATE TABLE IF NOT EXISTS teams (
@@ -128,10 +193,22 @@ export async function initializeSchema(db: Knex): Promise<void> {
       workflow_type TEXT NOT NULL DEFAULT 'orchestrator' CHECK (workflow_type IN ('orchestrator', 'sequential', 'router', 'custom_dag')),
       entry_agent INTEGER DEFAULT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE RESTRICT,
       workflow_config TEXT DEFAULT NULL,
+      output_contract TEXT NOT NULL DEFAULT 'last_message' CHECK (output_contract IN ('last_message', 'entry_agent_final', 'structured_json')),
+      output_schema TEXT DEFAULT NULL,
+      canvas_layout TEXT DEFAULT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  if (!(await hasColumn(db, 'teams', 'output_contract'))) {
+    await db.raw(`ALTER TABLE teams ADD COLUMN output_contract TEXT NOT NULL DEFAULT 'last_message';`);
+  }
+  if (!(await hasColumn(db, 'teams', 'output_schema'))) {
+    await db.raw(`ALTER TABLE teams ADD COLUMN output_schema TEXT DEFAULT NULL;`);
+  }
+  if (!(await hasColumn(db, 'teams', 'canvas_layout'))) {
+    await db.raw(`ALTER TABLE teams ADD COLUMN canvas_layout TEXT DEFAULT NULL;`);
+  }
 
   await db.raw(`
     CREATE TABLE IF NOT EXISTS teams_agents (
@@ -145,17 +222,92 @@ export async function initializeSchema(db: Knex): Promise<void> {
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_teams_agents_agent ON teams_agents(agent);`);
 
   await db.raw(`
-    CREATE TABLE IF NOT EXISTS sessions (
+    CREATE TABLE IF NOT EXISTS workflows (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      title TEXT NOT NULL,
+      name TEXT NOT NULL UNIQUE,
       description TEXT DEFAULT NULL,
-      team INTEGER NOT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      graph_json TEXT NOT NULL,
+      input_schema TEXT DEFAULT NULL,
+      is_reusable INTEGER NOT NULL DEFAULT 1 CHECK (is_reusable IN (0, 1)),
+      is_template INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0, 1)),
+      version INTEGER NOT NULL DEFAULT 1,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_workflows_name ON workflows(name);`);
+
+  await db.raw(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT NULL,
+      team INTEGER DEFAULT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      workflow INTEGER DEFAULT NULL REFERENCES workflows(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK (team IS NOT NULL OR workflow IS NOT NULL)
+    );
+  `);
+
+  // Migrate v1 sessions table (where team was NOT NULL and workflow did not exist)
+  const sessionsWorkflowCol = await hasColumn(db, 'sessions', 'workflow');
+  const sessionsTeamInfo = await getColumnInfo(db, 'sessions', 'team');
+  if (!sessionsWorkflowCol || sessionsTeamInfo?.notnull === 1) {
+    await db.raw('PRAGMA foreign_keys = OFF;');
+    await db.transaction(async (trx) => {
+      await trx.raw(`
+        CREATE TABLE sessions_v2 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          description TEXT DEFAULT NULL,
+          team INTEGER DEFAULT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+          workflow INTEGER DEFAULT NULL REFERENCES workflows(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CHECK (team IS NOT NULL OR workflow IS NOT NULL)
+        );
+      `);
+      await trx.raw(`
+        INSERT INTO sessions_v2 (id, title, description, team, workflow, created_at, updated_at)
+        SELECT id, title, description, team, NULL, created_at, updated_at FROM sessions;
+      `);
+      await trx.raw(`DROP TABLE sessions;`);
+      await trx.raw(`ALTER TABLE sessions_v2 RENAME TO sessions;`);
+    });
+    await db.raw('PRAGMA foreign_keys = ON;');
+  }
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title);`);
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_sessions_team ON sessions(team);`);
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_sessions_workflow ON sessions(workflow);`);
+
+  await db.raw(`
+    CREATE TABLE IF NOT EXISTS agents_memories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE,
+      category TEXT DEFAULT NULL,
+      tags TEXT NOT NULL DEFAULT '[]',
+      memory TEXT NOT NULL,
+      memory_hash TEXT NOT NULL,
+      session_id INTEGER DEFAULT NULL REFERENCES sessions(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      importance REAL NOT NULL DEFAULT 1.0,
+      embedding_model_id INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (agent, memory_hash)
+    );
+  `);
+  if (!(await hasColumn(db, 'agents_memories', 'session_id'))) {
+    await db.raw(`ALTER TABLE agents_memories ADD COLUMN session_id INTEGER DEFAULT NULL REFERENCES sessions(id) ON UPDATE CASCADE ON DELETE SET NULL;`);
+  }
+  if (!(await hasColumn(db, 'agents_memories', 'importance'))) {
+    await db.raw(`ALTER TABLE agents_memories ADD COLUMN importance REAL NOT NULL DEFAULT 1.0;`);
+  }
+  if (!(await hasColumn(db, 'agents_memories', 'embedding_model_id'))) {
+    await db.raw(`ALTER TABLE agents_memories ADD COLUMN embedding_model_id INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL;`);
+  }
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_agents_memories_agent ON agents_memories(agent);`);
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_agents_memories_category ON agents_memories(category);`);
 
   await db.raw(`
     CREATE TABLE IF NOT EXISTS messages (
@@ -175,9 +327,17 @@ export async function initializeSchema(db: Knex): Promise<void> {
       approval_note TEXT DEFAULT NULL,
       prompt_tokens INTEGER DEFAULT NULL,
       completion_tokens INTEGER DEFAULT NULL,
+      workflow_node_id TEXT DEFAULT NULL,
+      loop_iteration INTEGER DEFAULT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  if (!(await hasColumn(db, 'messages', 'workflow_node_id'))) {
+    await db.raw(`ALTER TABLE messages ADD COLUMN workflow_node_id TEXT DEFAULT NULL;`);
+  }
+  if (!(await hasColumn(db, 'messages', 'loop_iteration'))) {
+    await db.raw(`ALTER TABLE messages ADD COLUMN loop_iteration INTEGER DEFAULT NULL;`);
+  }
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session);`);
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_messages_invocation ON messages(invocation_id);`);
   await db.raw(`CREATE INDEX IF NOT EXISTS idx_messages_agent_id ON messages(agent_id);`);
@@ -269,7 +429,6 @@ export async function initializeSchema(db: Knex): Promise<void> {
     ON categories(IFNULL(parent, -1), LOWER(name));
   `);
 
-  // Prevent cycles on category parent update
   await db.raw(`
     CREATE TRIGGER IF NOT EXISTS trg_categories_no_cycle_update
     BEFORE UPDATE OF parent ON categories
@@ -287,7 +446,6 @@ export async function initializeSchema(db: Knex): Promise<void> {
     END;
   `);
 
-  // Prevent repeated category name in ancestor branch on insert
   await db.raw(`
     CREATE TRIGGER IF NOT EXISTS trg_categories_branch_unique_insert
     BEFORE INSERT ON categories
@@ -305,7 +463,6 @@ export async function initializeSchema(db: Knex): Promise<void> {
     END;
   `);
 
-  // Prevent repeated category name in ancestor or descendant branch on update
   await db.raw(`
     CREATE TRIGGER IF NOT EXISTS trg_categories_branch_unique_update
     BEFORE UPDATE OF name, parent ON categories
@@ -346,6 +503,28 @@ export async function initializeSchema(db: Knex): Promise<void> {
       source_type TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual', 'markdown', 'pdf', 'html')),
       source_uri TEXT DEFAULT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  await db.raw(`
+    CREATE TABLE IF NOT EXISTS kb_chunks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      article_id INTEGER NOT NULL REFERENCES articles(id) ON UPDATE CASCADE ON DELETE CASCADE,
+      chunk_index INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      token_count INTEGER NOT NULL DEFAULT 0,
+      embedder_model_id INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      UNIQUE (article_id, chunk_index)
+    );
+  `);
+  await db.raw(`CREATE INDEX IF NOT EXISTS idx_kb_chunks_article ON kb_chunks(article_id);`);
+
+  await db.raw(`
+    CREATE TABLE IF NOT EXISTS vec_meta (
+      table_name TEXT PRIMARY KEY,
+      dimensions INTEGER NOT NULL,
+      embedder_model_id INTEGER DEFAULT NULL,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);

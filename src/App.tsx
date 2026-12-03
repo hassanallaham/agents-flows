@@ -13,9 +13,11 @@ import { ModelsView, ProvidersView } from './client/pages/ProvidersModelsPages.t
 import { SessionsView } from './client/pages/SessionsPages.tsx';
 import { SettingsView } from './client/pages/SettingsPage.tsx';
 import { TeamsView } from './client/pages/TeamsPages.tsx';
+import { WorkflowsView } from './client/pages/WorkflowsPages.tsx';
 
 const SECTION_TITLES: Record<NavSection, string> = {
   sessions: 'Workspace / Sessions',
+  workflows: 'Orchestration / Workflows',
   teams: 'Orchestration / Teams',
   agents: 'Orchestration / Agents',
   memories: 'Orchestration / Memories',
@@ -40,6 +42,7 @@ function DashboardApp() {
       onNavigate={setSection}
     >
       {section === 'sessions' && <SessionsView />}
+      {section === 'workflows' && <WorkflowsView />}
       {section === 'teams' && <TeamsView />}
       {section === 'agents' && <AgentsView />}
       {section === 'memories' && <MemoriesView />}

@@ -78,3 +78,62 @@ export async function streamSessionRun(
     callbacks.onClose?.();
   }
 }
+
+export async function streamWorkflowRun(
+  workflowId: number,
+  prompt: string,
+  callbacks: SseCallbacks,
+  signal?: AbortSignal,
+  sessionId?: number,
+): Promise<void> {
+  const res = await fetch(`/api/workflows/${workflowId}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, sessionId }),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    const errPayload = await res.json().catch(() => ({}));
+    throw new Error(errPayload.error || `Failed to start workflow run (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let currentEvent = 'message';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        if (!line) {
+          currentEvent = 'message';
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          currentEvent = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          const jsonStr = line.slice(5).trim();
+          try {
+            callbacks.onEvent(currentEvent, JSON.parse(jsonStr));
+          } catch {
+            callbacks.onEvent(currentEvent, { raw: jsonStr });
+          }
+        }
+      }
+    }
+  } catch (err: any) {
+    if (err?.name !== 'AbortError') {
+      callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  } finally {
+    callbacks.onClose?.();
+  }
+}

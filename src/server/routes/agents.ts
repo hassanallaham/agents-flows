@@ -76,6 +76,8 @@ async function hydrateAgent(db: Knex, id: number) {
     .where('agents_mcps.agent', id)
     .select('mcps.id', 'mcps.name', 'mcps.transport', 'agents_mcps.allowed_tools');
 
+  const memoryConfig = await db('agents_memory_configs').where({ agent: id }).first();
+
   return {
     ...agent,
     contacts,
@@ -85,6 +87,7 @@ async function hydrateAgent(db: Knex, id: number) {
       ...m,
       allowed_tools: m.allowed_tools ? JSON.parse(m.allowed_tools) : null,
     })),
+    memory_config: memoryConfig || null,
   };
 }
 
@@ -309,6 +312,79 @@ export function createAgentsRouter(db: Knex): Router {
         return;
       }
       res.json({ data: { deleted: true, id } });
+    }),
+  );
+
+  router.get(
+    '/:id/memory-config',
+    asyncHandler(async (req, res) => {
+      const id = parseId(req.params.id);
+      const agent = await db('agents').where({ id }).first();
+      if (!agent) {
+        res.status(404).json({ error: 'Agent not found' });
+        return;
+      }
+      const cfg = await db('agents_memory_configs').where({ agent: id }).first();
+      res.json({
+        data: cfg || {
+          agent: id,
+          name: 'Default Memory',
+          mode: 'persistent',
+          max_entries: 200,
+          top_k: 5,
+          auto_recall: 1,
+          embedder_model: null,
+          reranker_model: null,
+        },
+      });
+    }),
+  );
+
+  router.put(
+    '/:id/memory-config',
+    asyncHandler(async (req, res) => {
+      const id = parseId(req.params.id);
+      const agent = await db('agents').where({ id }).first();
+      if (!agent) {
+        res.status(404).json({ error: 'Agent not found' });
+        return;
+      }
+      const body = z
+        .object({
+          name: z.string().trim().min(1).default('Semantic Memory Store'),
+          mode: z.enum(['persistent', 'session_buffer', 'hybrid']).default('persistent'),
+          max_entries: z.number().int().positive().default(200),
+          top_k: z.number().int().positive().default(5),
+          auto_recall: z.boolean().default(true),
+          embedder_model: z.number().int().positive().nullable().optional(),
+          reranker_model: z.number().int().positive().nullable().optional(),
+        })
+        .parse(req.body);
+
+      await db('agents_memory_configs')
+        .insert({
+          agent: id,
+          name: body.name,
+          mode: body.mode,
+          max_entries: body.max_entries,
+          top_k: body.top_k,
+          auto_recall: body.auto_recall ? 1 : 0,
+          embedder_model: body.embedder_model ?? null,
+          reranker_model: body.reranker_model ?? null,
+        })
+        .onConflict('agent')
+        .merge({
+          name: body.name,
+          mode: body.mode,
+          max_entries: body.max_entries,
+          top_k: body.top_k,
+          auto_recall: body.auto_recall ? 1 : 0,
+          embedder_model: body.embedder_model ?? null,
+          reranker_model: body.reranker_model ?? null,
+          updated_at: db.fn.now(),
+        });
+
+      res.json({ data: await db('agents_memory_configs').where({ agent: id }).first() });
     }),
   );
 

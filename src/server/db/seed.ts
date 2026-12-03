@@ -205,6 +205,8 @@ export async function seedDatabase(db: Knex, options: SeedOptions = {}): Promise
   }
 
   let fakeModelId: number | null = null;
+  let fakeEmbedderId: number | null = null;
+  let fakeRerankerId: number | null = null;
   if (includeFakeProvider) {
     const fakeProvider = await db('providers').where({ name: 'Fake LLM' }).first();
     if (fakeProvider) {
@@ -221,10 +223,40 @@ export async function seedDatabase(db: Knex, options: SeedOptions = {}): Promise
         })
         .onConflict(['provider', 'name'])
         .ignore();
-      const fakeModel = await db('models')
-        .where({ provider: fakeProvider.id, name: 'fake-llm' })
-        .first();
+      await db('models')
+        .insert({
+          provider: fakeProvider.id,
+          type: 'embedder',
+          name: 'fake-embedder',
+          context_size: 8192,
+          is_reasoner: 0,
+          has_vision_capability: 0,
+          trained_tool_calling: 0,
+          dimensions: 64,
+          description: 'Built-in deterministic 64-dim vector embedder for offline RAG and tests',
+        })
+        .onConflict(['provider', 'name'])
+        .ignore();
+      await db('models')
+        .insert({
+          provider: fakeProvider.id,
+          type: 'reranker',
+          name: 'fake-reranker',
+          context_size: 8192,
+          is_reasoner: 0,
+          has_vision_capability: 0,
+          trained_tool_calling: 0,
+          description: 'Built-in deterministic lexical-overlap reranker for offline RAG and tests',
+        })
+        .onConflict(['provider', 'name'])
+        .ignore();
+
+      const fakeModel = await db('models').where({ provider: fakeProvider.id, name: 'fake-llm' }).first();
+      const fakeEmb = await db('models').where({ provider: fakeProvider.id, name: 'fake-embedder' }).first();
+      const fakeRer = await db('models').where({ provider: fakeProvider.id, name: 'fake-reranker' }).first();
       fakeModelId = fakeModel ? fakeModel.id : null;
+      fakeEmbedderId = fakeEmb ? fakeEmb.id : null;
+      fakeRerankerId = fakeRer ? fakeRer.id : null;
     }
   }
 
@@ -657,6 +689,114 @@ export async function seedDatabase(db: Knex, options: SeedOptions = {}): Promise
     description: 'Example Custom DAG Critique session — routes through Refiner & Hardener on REVISION_NEEDED or Release Sign-Off on APPROVED.',
     teamId: dagTeam.id,
   });
+
+  // Seed 1:1 Memory Configs for Critique & Engineering Agents
+  for (const agentId of [engManager.id, strategist.id, critiqueAgent.id, techCritique.id, finalEditor.id]) {
+    await db('agents_memory_configs')
+      .insert({
+        agent: agentId,
+        name: 'Semantic Memory Store',
+        mode: 'hybrid',
+        max_entries: 200,
+        top_k: 5,
+        auto_recall: 1,
+        embedder_model: fakeEmbedderId,
+        reranker_model: fakeRerankerId,
+      })
+      .onConflict('agent')
+      .ignore();
+  }
+
+  // Seed 2 Reusable Visual Workflows (v2.0 React Flow graphs)
+  const ensureWorkflow = async (spec: {
+    name: string;
+    description: string;
+    graph: Record<string, unknown>;
+    is_template: boolean;
+  }): Promise<number> => {
+    const existing = await db('workflows').where({ name: spec.name }).first();
+    if (existing) return existing.id;
+    const [id] = await db('workflows').insert({
+      name: spec.name,
+      description: spec.description,
+      graph_json: JSON.stringify(spec.graph),
+      is_reusable: 1,
+      is_template: spec.is_template ? 1 : 0,
+      version: 1,
+    });
+    return id;
+  };
+
+  const wf1Id = await ensureWorkflow({
+    name: 'KB-Grounded Critique & Refinement Loop',
+    description: 'Start → Knowledge Retriever → Solution Proposer → Technical Critique Agent → If-Else (REVISION_NEEDED loops back to Proposer, max 3 iterations; else Release Sign-Off).',
+    is_template: true,
+    graph: {
+      schemaVersion: 2,
+      viewport: { x: 40, y: 80, zoom: 0.85 },
+      nodes: [
+        { id: 'start_1', type: 'start', position: { x: 40, y: 220 }, data: { label: 'Start Trigger', defaultPrompt: 'Design a secure rate-limited auth gateway.' } },
+        { id: 'ret_1', type: 'knowledge_retriever', position: { x: 300, y: 220 }, data: { label: 'KB Standards Retriever', topK: 4, minScore: 0.05, searchMode: 'hybrid', embedderId: fakeEmbedderId, rerankerId: fakeRerankerId } },
+        { id: 'emb_1', type: 'model', position: { x: 260, y: 460 }, data: { modelId: fakeEmbedderId, label: 'fake-embedder', modelType: 'embedder' } },
+        { id: 'rer_1', type: 'model', position: { x: 470, y: 460 }, data: { modelId: fakeRerankerId, label: 'fake-reranker', modelType: 'reranker' } },
+        { id: 'ag_prop', type: 'agent', position: { x: 600, y: 220 }, data: { agentId: proposer.id, label: 'Solution Proposer', overridesEnabled: false, overrides: {} } },
+        { id: 'ag_crit', type: 'agent', position: { x: 920, y: 220 }, data: { agentId: techCritique.id, label: 'Technical Critique Agent', overridesEnabled: false, overrides: {} } },
+        {
+          id: 'if_1',
+          type: 'if_else',
+          position: { x: 1240, y: 220 },
+          data: {
+            label: 'Critique Gate',
+            maxIterations: 3,
+            cases: [
+              { id: 'case_1', label: 'Revision Needed', evaluator: 'keyword', pattern: 'REVISION_NEEDED', operator: 'contains' },
+            ],
+          },
+        },
+        { id: 'ag_sign', type: 'agent', position: { x: 1580, y: 260 }, data: { agentId: releaseSignoff.id, label: 'Release Sign-Off', overridesEnabled: false, overrides: {} } },
+      ],
+      edges: [
+        { id: 'e_emb_ret', source: 'emb_1', sourceHandle: 'struct_out', target: 'ret_1', targetHandle: 'in_embedder', data: { edgeKind: 'structural' } },
+        { id: 'e_rer_ret', source: 'rer_1', sourceHandle: 'struct_out', target: 'ret_1', targetHandle: 'in_reranker', data: { edgeKind: 'structural' } },
+        { id: 'e_start_ret', source: 'start_1', sourceHandle: 'exec_out', target: 'ret_1', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+        { id: 'e_ret_prop', source: 'ret_1', sourceHandle: 'exec_out', target: 'ag_prop', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+        { id: 'e_prop_crit', source: 'ag_prop', sourceHandle: 'exec_out', target: 'ag_crit', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+        { id: 'e_crit_if', source: 'ag_crit', sourceHandle: 'exec_out', target: 'if_1', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+        { id: 'e_if_loop', source: 'if_1', sourceHandle: 'case_1', target: 'ag_prop', targetHandle: 'exec_in', data: { edgeKind: 'execution', isLoopBack: true } },
+        { id: 'e_if_done', source: 'if_1', sourceHandle: 'else', target: 'ag_sign', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+      ],
+    },
+  });
+
+  await ensureWorkflow({
+    name: 'Software Delivery → Editorial Sign-Off (Team Chain)',
+    description: 'Cross-team composition: ApexSoft Engineering Team output feeds Editorial & Critique Studio Team for release notes & post-launch audit.',
+    is_template: true,
+    graph: {
+      schemaVersion: 2,
+      viewport: { x: 60, y: 100, zoom: 0.9 },
+      nodes: [
+        { id: 'start_tc', type: 'start', position: { x: 60, y: 200 }, data: { label: 'Start Trigger', defaultPrompt: 'Design and document a new billing webhook retry queue.' } },
+        { id: 'team_eng', type: 'team', position: { x: 360, y: 180 }, data: { teamId: apexTeam.id, label: 'ApexSoft Engineering (Software Company)' } },
+        { id: 'team_ed', type: 'team', position: { x: 740, y: 180 }, data: { teamId: editorialTeam.id, label: 'Editorial & Critique Studio (Sequential)' } },
+      ],
+      edges: [
+        { id: 'e_s_eng', source: 'start_tc', sourceHandle: 'exec_out', target: 'team_eng', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+        { id: 'e_eng_ed', source: 'team_eng', sourceHandle: 'exec_out', target: 'team_ed', targetHandle: 'exec_in', data: { edgeKind: 'execution' } },
+      ],
+    },
+  });
+
+  // Seed one workflow-backed session
+  const existingWfSession = await db('sessions').where({ title: 'Visual Flow: KB-Grounded Critique Loop' }).first();
+  if (!existingWfSession) {
+    await db('sessions').insert({
+      title: 'Visual Flow: KB-Grounded Critique Loop',
+      description: 'Example Workflow-backed session executing the seeded KB-Grounded Critique & Refinement Loop.',
+      team: null,
+      workflow: wf1Id,
+    });
+  }
 }
 
 export async function assignMemoryToolsToMemoriesAgent(db: Knex): Promise<void> {

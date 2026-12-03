@@ -13,6 +13,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@google/genai": "^2.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/vite": "^4.3.3",
@@ -22,6 +23,7 @@
     "@types/supertest": "^7.2.1",
     "@types/turndown": "^5.0.6",
     "@vitejs/plugin-react": "^6.1.1",
+    "@xyflow/react": "^13.0.3",
     "adm-zip": "^0.6.1",
     "better-sqlite3": "^13.2.0",
     "cheerio": "^1.2.0",
@@ -41,7 +43,8 @@
     "turndown": "^7.2.5",
     "vite": "^8.3.0",
     "vitest": "^5.1.2",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

@@ -8,12 +8,14 @@ import { RunBroker } from './engine/sseBroker.ts';
 import { WorkflowEngine } from './engine/workflowRunner.ts';
 import { McpManager } from './mcps/manager.ts';
 import { createAgentsRouter } from './routes/agents.ts';
+import { createCanvasRouter } from './routes/canvas.ts';
 import { createCapabilitiesRouter } from './routes/capabilities.ts';
 import { handleRouteError } from './routes/helpers.ts';
 import { createMemoriesKbSettingsRouters } from './routes/memoriesKbSettings.ts';
 import { createModelsRouter } from './routes/models.ts';
 import { createProvidersRouter } from './routes/providers.ts';
 import { createTeamsAndSessionsRouters } from './routes/teamsSessions.ts';
+import { createWorkflowsRouter } from './routes/workflows.ts';
 import { SkillsManager } from './skills/manager.ts';
 import { ToolRegistry } from './tools/registry.ts';
 
@@ -67,7 +69,7 @@ export async function createAppRuntime(options: CreateAppOptions = {}): Promise<
 
   const mcpManager = new McpManager(dbCtx.db);
   const broker = new RunBroker();
-  const engine = new WorkflowEngine(dbCtx.db, paths, toolRegistry, mcpManager, broker);
+  const engine = new WorkflowEngine(dbCtx.db, paths, toolRegistry, mcpManager, broker, dbCtx.rawDb);
 
   const app = express();
   app.use(express.json({ limit: '5mb' }));
@@ -104,7 +106,10 @@ export async function createAppRuntime(options: CreateAppOptions = {}): Promise<
   app.use('/api/teams', teamsRouter);
   app.use('/api/sessions', sessionsRouter);
 
-  const { memoriesRouter, kbRouter, settingsRouter } = createMemoriesKbSettingsRouters(dbCtx.db, paths);
+  app.use('/api/workflows', createWorkflowsRouter(dbCtx.db, engine, broker));
+  app.use('/api/canvas', createCanvasRouter(dbCtx.db));
+
+  const { memoriesRouter, kbRouter, settingsRouter } = createMemoriesKbSettingsRouters(dbCtx.db, paths, dbCtx.rawDb);
   app.use('/api/memories', memoriesRouter);
   app.use('/api/kb', kbRouter);
   app.use('/api/settings', settingsRouter);

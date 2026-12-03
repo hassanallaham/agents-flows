@@ -4,9 +4,11 @@ import { Router } from 'express';
 import type { Knex } from 'knex';
 import multer from 'multer';
 import { z } from 'zod';
+import type Database from 'better-sqlite3';
 import type { AppPaths } from '../config/env.ts';
 import { fetchUrlAsMarkdown } from '../services/fetchUrl.ts';
 import { hashMemoryText, resolveWithinWorkspace } from '../services/security.ts';
+import { reindexAgentMemories, reindexKnowledgeBase, searchKnowledgeBase } from '../services/vectorIndex.ts';
 import { asyncHandler, parseId } from './helpers.ts';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -14,6 +16,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 export function createMemoriesKbSettingsRouters(
   db: Knex,
   paths: AppPaths,
+  rawDb: Database.Database | null = null,
 ): { memoriesRouter: Router; kbRouter: Router; settingsRouter: Router } {
   // --- MEMORIES ---
   const memoriesRouter = Router();
@@ -103,6 +106,42 @@ export function createMemoriesKbSettingsRouters(
         return;
       }
       res.json({ data: { deleted: true, id } });
+    }),
+  );
+
+  memoriesRouter.get(
+    '/configs',
+    asyncHandler(async (_req, res) => {
+      const rows = await db('agents_memory_configs')
+        .join('agents', 'agents_memory_configs.agent', 'agents.id')
+        .leftJoin('models as emb', 'agents_memory_configs.embedder_model', 'emb.id')
+        .leftJoin('models as rer', 'agents_memory_configs.reranker_model', 'rer.id')
+        .select(
+          'agents_memory_configs.*',
+          'agents.name as agent_name',
+          'emb.name as embedder_name',
+          'rer.name as reranker_name',
+        )
+        .orderBy('agents_memory_configs.id', 'asc');
+      res.json({ data: rows });
+    }),
+  );
+
+  memoriesRouter.post(
+    '/reindex',
+    asyncHandler(async (req, res) => {
+      if (!rawDb) {
+        res.status(503).json({ error: 'Vector database handle is not available.' });
+        return;
+      }
+      const body = z
+        .object({
+          agentId: z.number().int().positive().optional(),
+          embedderModelId: z.number().int().positive().optional(),
+        })
+        .parse(req.body || {});
+      const result = await reindexAgentMemories(db, rawDb, body.agentId, body.embedderModelId);
+      res.json({ data: result });
     }),
   );
 
@@ -453,6 +492,45 @@ export function createMemoriesKbSettingsRouters(
           article_id: articleId,
         },
       });
+    }),
+  );
+
+  kbRouter.post(
+    '/reindex',
+    asyncHandler(async (req, res) => {
+      if (!rawDb) {
+        res.status(503).json({ error: 'Vector database handle is not available.' });
+        return;
+      }
+      const { embedderModelId } = z
+        .object({ embedderModelId: z.number().int().positive().optional() })
+        .parse(req.body || {});
+      const result = await reindexKnowledgeBase(db, rawDb, embedderModelId);
+      res.json({ data: result });
+    }),
+  );
+
+  kbRouter.post(
+    '/search',
+    asyncHandler(async (req, res) => {
+      if (!rawDb) {
+        res.status(503).json({ error: 'Vector database handle is not available.' });
+        return;
+      }
+      const body = z
+        .object({
+          query: z.string().trim().min(1),
+          embedderModelId: z.number().int().positive().nullable().optional(),
+          rerankerModelId: z.number().int().positive().nullable().optional(),
+          categoryIds: z.array(z.number().int().positive()).optional(),
+          tagIds: z.array(z.number().int().positive()).optional(),
+          topK: z.number().int().positive().max(25).default(5),
+          minScore: z.number().min(0).max(1).default(0),
+          mode: z.enum(['vector', 'lexical', 'hybrid']).default('hybrid'),
+        })
+        .parse(req.body);
+      const hits = await searchKnowledgeBase(db, rawDb, body);
+      res.json({ data: hits });
     }),
   );
 

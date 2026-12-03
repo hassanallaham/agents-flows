@@ -193,4 +193,61 @@ export class OpenAiCompatibleAdapter implements BaseLlmAdapter {
 
     yield { type: 'done' };
   }
+
+  async embed(provider: ProviderConfig, model: { name: string }, texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const base = provider.base_url.replace(/\/+$/, '');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (provider.api_key) {
+      headers.Authorization = `Bearer ${provider.api_key}`;
+    }
+    const res = await fetch(`${base}/embeddings`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model: model.name, input: texts }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`OpenAI-compatible embeddings error (${res.status}): ${txt}`);
+    }
+    const data = (await res.json()) as { data?: Array<{ index: number; embedding: number[] }> };
+    const items = (data.data || []).sort((a, b) => a.index - b.index);
+    return items.map((i) => i.embedding);
+  }
+
+  async rerank(
+    provider: ProviderConfig,
+    model: { name: string },
+    query: string,
+    documents: string[],
+  ): Promise<Array<{ index: number; score: number }>> {
+    if (documents.length === 0) return [];
+    const base = provider.base_url.replace(/\/+$/, '');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (provider.api_key) {
+      headers.Authorization = `Bearer ${provider.api_key}`;
+    }
+    const res = await fetch(`${base}/rerank`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model: model.name, query, documents, top_n: documents.length }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { results?: Array<{ index: number; relevance_score?: number; score?: number }> };
+      if (Array.isArray(data.results)) {
+        return data.results
+          .map((r) => ({ index: r.index, score: Number(r.relevance_score ?? r.score ?? 0) }))
+          .sort((a, b) => b.score - a.score);
+      }
+    }
+    // Fallback token scoring if endpoint doesn't expose /rerank
+    const qTerms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return documents
+      .map((doc, index) => {
+        const lower = doc.toLowerCase();
+        const matches = qTerms.filter((t) => lower.includes(t)).length;
+        return { index, score: qTerms.length > 0 ? matches / qTerms.length : 0 };
+      })
+      .sort((a, b) => b.score - a.score);
+  }
 }

@@ -45,3 +45,20 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.react-flow__controls-button {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-hairline) !important;
+  color: var(--text-primary) !important;
+  fill: var(--text-primary) !important;
+}
+
+.react-flow__minimap {
+  background-color: var(--bg-surface) !important;
+  border: 1px solid var(--border-hairline) !important;
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
+

@@ -30,6 +30,8 @@ export function TeamsView() {
   const [description, setDescription] = useState('');
   const [workflowType, setWorkflowType] = useState<'orchestrator' | 'sequential' | 'router' | 'custom_dag'>('orchestrator');
   const [entryAgentId, setEntryAgentId] = useState<string>('');
+  const [outputContract, setOutputContract] = useState<'last_message' | 'entry_agent_final' | 'structured_json'>('last_message');
+  const [outputSchema, setOutputSchema] = useState('');
   const [memberIds, setMemberIds] = useState<number[]>([]);
   const [dagConfig, setDagConfig] = useState<DagConfigValue>({ nodes: [], edges: [] });
   const [saving, setSaving] = useState(false);
@@ -64,6 +66,8 @@ export function TeamsView() {
     setDescription('');
     setWorkflowType('orchestrator');
     setEntryAgentId(agents[0] ? String(agents[0].id) : '');
+    setOutputContract('last_message');
+    setOutputSchema('');
     setMemberIds(agents[0] ? [agents[0].id] : []);
     setDagConfig({ nodes: [], edges: [] });
     setError(null);
@@ -79,6 +83,8 @@ export function TeamsView() {
       setDescription(full.description || '');
       setWorkflowType(full.workflow_type);
       setEntryAgentId(full.entry_agent ? String(full.entry_agent) : '');
+      setOutputContract(full.output_contract || 'last_message');
+      setOutputSchema(full.output_schema || '');
       setMemberIds((full.agents || []).map((a: any) => a.id));
       try {
         setDagConfig(full.workflow_config ? JSON.parse(full.workflow_config) : { nodes: [], edges: [] });
@@ -118,6 +124,8 @@ export function TeamsView() {
         description: description || null,
         workflow_type: workflowType,
         entry_agent: entryAgentId ? Number(entryAgentId) : null,
+        output_contract: outputContract,
+        output_schema: outputContract === 'structured_json' && outputSchema.trim() ? outputSchema.trim() : null,
         workflow_config: workflowType === 'custom_dag' ? JSON.stringify(dagConfig) : null,
         agents: memberIds.map((id, idx) => ({ agent: id, position: idx })),
       };
@@ -202,6 +210,31 @@ export function TeamsView() {
                 ))}
               </select>
             </Field>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-hairline)]">
+              <Field label="Team Output Contract" hint="Value forwarded when chained in a Visual Workflow">
+                <select
+                  value={outputContract}
+                  onChange={(e) => setOutputContract(e.target.value as any)}
+                  className={inputClass}
+                >
+                  <option value="last_message">last_message (Final step output)</option>
+                  <option value="entry_agent_final">entry_agent_final (Starting agent synthesis)</option>
+                  <option value="structured_json">structured_json (Validated JSON envelope)</option>
+                </select>
+              </Field>
+              {outputContract === 'structured_json' && (
+                <Field label="Output JSON Schema (Optional)">
+                  <textarea
+                    rows={2}
+                    value={outputSchema}
+                    onChange={(e) => setOutputSchema(e.target.value)}
+                    placeholder='{"type":"object","properties":{"summary":{"type":"string"}}}'
+                    className={`${inputClass} font-mono text-xs`}
+                  />
+                </Field>
+              )}
+            </div>
           </div>
 
           <div className="p-6 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] space-y-4">

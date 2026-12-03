@@ -178,4 +178,23 @@ export class GoogleGeminiAdapter implements BaseLlmAdapter {
     }
     yield { type: 'done' };
   }
+
+  async embed(provider: ProviderConfig, model: { name: string }, texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const apiKey = resolveGeminiApiKey(provider);
+    const ai = new GoogleGenAI({ apiKey });
+    const vectors: number[][] = [];
+    for (const text of texts) {
+      const res = await ai.models.embedContent({
+        model: model.name,
+        contents: text,
+      });
+      const vals = res.embeddings?.[0]?.values;
+      if (!vals || vals.length === 0) {
+        throw new Error(`Gemini embedContent returned empty vector for model "${model.name}"`);
+      }
+      vectors.push(vals);
+    }
+    return vectors;
+  }
 }

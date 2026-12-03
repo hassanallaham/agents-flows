@@ -29,6 +29,7 @@ export function SessionsView() {
   const [activeSession, setActiveSession] = useState<any | null>(null);
   const [rows, setRows] = useState<any[]>([]);
   const [teams, setTeams] = useState<any[]>([]);
+  const [workflows, setWorkflows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -37,7 +38,9 @@ export function SessionsView() {
   // Form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [targetType, setTargetType] = useState<'team' | 'workflow'>('team');
   const [teamId, setTeamId] = useState<string>('');
+  const [workflowId, setWorkflowId] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
   // Chat streaming state
@@ -58,19 +61,22 @@ export function SessionsView() {
       const qs = new URLSearchParams();
       if (search) qs.set('search', search);
       if (teamFilter) qs.set('team', teamFilter);
-      const [sessionsData, teamsData] = await Promise.all([
+      const [sessionsData, teamsData, workflowsData] = await Promise.all([
         apiRequest<any[]>(`/api/sessions?${qs.toString()}`),
         apiRequest<any[]>('/api/teams'),
+        apiRequest<any[]>('/api/workflows'),
       ]);
       setRows(sessionsData);
       setTeams(teamsData);
+      setWorkflows(workflowsData);
       if (!teamId && teamsData[0]) setTeamId(String(teamsData[0].id));
+      if (!workflowId && workflowsData[0]) setWorkflowId(String(workflowsData[0].id));
     } catch (err: any) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [search, teamFilter, teamId]);
+  }, [search, teamFilter, teamId, workflowId]);
 
   useEffect(() => {
     loadList();
@@ -88,7 +94,9 @@ export function SessionsView() {
     setEditingId(null);
     setTitle('');
     setDescription('');
+    setTargetType('team');
     setTeamId(teams[0] ? String(teams[0].id) : '');
+    setWorkflowId(workflows[0] ? String(workflows[0].id) : '');
     setError(null);
     setMode('create');
   };
@@ -97,7 +105,15 @@ export function SessionsView() {
     setEditingId(r.id);
     setTitle(r.title);
     setDescription(r.description || '');
-    setTeamId(String(r.team));
+    if (r.workflow) {
+      setTargetType('workflow');
+      setWorkflowId(String(r.workflow));
+      setTeamId(teams[0] ? String(teams[0].id) : '');
+    } else {
+      setTargetType('team');
+      setTeamId(r.team ? String(r.team) : '');
+      setWorkflowId(workflows[0] ? String(workflows[0].id) : '');
+    }
     setError(null);
     setMode('edit');
   };
@@ -107,7 +123,10 @@ export function SessionsView() {
     setSaving(true);
     setError(null);
     try {
-      const payload = { title, description: description || null, team: Number(teamId) };
+      const payload =
+        targetType === 'workflow'
+          ? { title, description: description || null, team: null, workflow: Number(workflowId) }
+          : { title, description: description || null, team: Number(teamId), workflow: null };
       if (mode === 'create') {
         const created = await apiRequest<any>('/api/sessions', { method: 'POST', body: JSON.stringify(payload) });
         await loadList();
@@ -157,6 +176,12 @@ export function SessionsView() {
             if (event === 'run_started') {
               setActiveAgentName(data.entryAgent);
               setTraceSteps([data.entryAgent]);
+            } else if (event === 'node_started') {
+              const label = data.label || data.workflowNodeId;
+              setActiveAgentName(label);
+              setTraceSteps((prev) => [...prev, label]);
+            } else if (event === 'loop_iteration') {
+              setTraceSteps((prev) => [...prev, `Loop ${data.iteration}/${data.maxIterations}`]);
             } else if (event === 'agent_handoff') {
               setActiveAgentName(data.toAgent);
               setTraceSteps((prev) => [...prev, data.toAgent]);
@@ -282,11 +307,12 @@ export function SessionsView() {
   };
 
   if (mode === 'create' || mode === 'edit') {
+    const canSave = targetType === 'workflow' ? Boolean(workflowId) : Boolean(teamId);
     return (
       <div className="max-w-xl">
         <PageHeader
           title={mode === 'create' ? 'Create Session' : 'Update Session'}
-          subtitle="Bind a session to an agent team."
+          subtitle="Bind a session to an Agent Team or a saved Visual Workflow."
           actions={
             <button type="button" onClick={() => setMode('list')} className={btnSecondaryClass}>
               Back to List
@@ -298,20 +324,61 @@ export function SessionsView() {
           <Field label="Session Title" required>
             <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
           </Field>
-          <Field label="Agent Team" required>
-            <select required value={teamId} onChange={(e) => setTeamId(e.target.value)} className={inputClass}>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.workflow_type})
-                </option>
-              ))}
-            </select>
+
+          <Field label="Execution Target">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTargetType('team')}
+                className={`px-3 py-2 text-xs font-semibold rounded border cursor-pointer ${
+                  targetType === 'team'
+                    ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] border-transparent'
+                    : 'border-[var(--border-hairline)] text-[var(--text-muted)]'
+                }`}
+              >
+                Agent Team
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetType('workflow')}
+                className={`px-3 py-2 text-xs font-semibold rounded border cursor-pointer ${
+                  targetType === 'workflow'
+                    ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] border-transparent'
+                    : 'border-[var(--border-hairline)] text-[var(--text-muted)]'
+                }`}
+              >
+                Saved Workflow
+              </button>
+            </div>
           </Field>
+
+          {targetType === 'team' ? (
+            <Field label="Agent Team" required>
+              <select required value={teamId} onChange={(e) => setTeamId(e.target.value)} className={inputClass}>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.workflow_type})
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Saved Visual Workflow" required>
+              <select required value={workflowId} onChange={(e) => setWorkflowId(e.target.value)} className={inputClass}>
+                {workflows.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} (v{w.version || 1})
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+
           <Field label="Description">
             <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />
           </Field>
           <div className="flex items-center gap-3 pt-2">
-            <button type="submit" disabled={saving || !teamId} className={btnPrimaryClass}>
+            <button type="submit" disabled={saving || !canSave} className={btnPrimaryClass}>
               {saving ? 'Saving...' : mode === 'create' ? 'Start Session' : 'Save Changes'}
             </button>
             <button type="button" onClick={() => setMode('list')} className={btnSecondaryClass}>
@@ -328,6 +395,9 @@ export function SessionsView() {
       (sum, m) => sum + Number(m.prompt_tokens || 0) + Number(m.completion_tokens || 0),
       0,
     );
+    const targetSubtitle = activeSession.workflow_name
+      ? `Visual Workflow: ${activeSession.workflow_name}`
+      : `Team: ${activeSession.team_name} · Workflow: ${activeSession.workflow_type}`;
 
     return (
       <div className="flex flex-col h-[calc(100vh-116px)] space-y-4">
@@ -335,7 +405,7 @@ export function SessionsView() {
           <div>
             <h1 className="text-xl font-bold">{activeSession.title}</h1>
             <div className="text-xs text-[var(--text-muted)] tabular-nums">
-              Team: {activeSession.team_name} · Workflow: {activeSession.workflow_type}
+              {targetSubtitle}
               {totalTokens > 0 ? ` · ${totalTokens.toLocaleString()} tokens` : ''}
               {activeAgentName ? ` · Active: ${activeAgentName}` : ''}
             </div>
@@ -364,7 +434,7 @@ export function SessionsView() {
         <div className="flex-1 overflow-y-auto space-y-4 pr-1">
           {messages.length === 0 ? (
             <div className="p-8 text-center border border-[var(--border-hairline)] rounded-md bg-[var(--bg-surface)] text-sm text-[var(--text-muted)]">
-              Send a message below to start the "{activeSession.team_name}" workflow.
+              Send a message below to start "{activeSession.workflow_name || activeSession.team_name}".
             </div>
           ) : (
             messages.map((m) => {
@@ -447,6 +517,8 @@ export function SessionsView() {
                     <span className="font-semibold text-[var(--text-primary)]">
                       {isUser ? 'You' : m.name}
                       {m.called_by ? ` (for ${m.called_by})` : ''}
+                      {m.workflow_node_id ? ` · ${m.workflow_node_id}` : ''}
+                      {m.loop_iteration ? ` · iter ${m.loop_iteration}` : ''}
                     </span>
                     <span className="font-mono tabular-nums">
                       {m.status === 'streaming' ? 'Streaming...' : m.completion_tokens ? `${m.completion_tokens} tok` : ''}
@@ -575,12 +647,17 @@ export function SessionsView() {
           },
           {
             key: 'team',
-            header: 'Team & Workflow',
-            render: (r) => (
-              <span className="text-xs text-[var(--text-muted)]">
-                {r.team_name} · <span className="font-mono">{r.workflow_type}</span>
-              </span>
-            ),
+            header: 'Target',
+            render: (r) =>
+              r.workflow_name ? (
+                <span className="text-xs text-[var(--text-muted)]">
+                  Visual Flow: <span className="text-[var(--text-primary)] font-semibold">{r.workflow_name}</span>
+                </span>
+              ) : (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {r.team_name} · <span className="font-mono">{r.workflow_type}</span>
+                </span>
+              ),
           },
           {
             key: 'updated',

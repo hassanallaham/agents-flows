@@ -5,6 +5,7 @@ import {
   Brain,
   Cpu,
   FolderTree,
+  GitBranch,
   Layers,
   Menu,
   MessageSquare,
@@ -22,6 +23,7 @@ import { useTheme } from '../context/ThemeContext.tsx';
 
 export type NavSection =
   | 'sessions'
+  | 'workflows'
   | 'teams'
   | 'agents'
   | 'memories'
@@ -48,6 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Orchestration',
     items: [
+      { id: 'workflows', label: 'Workflows', icon: GitBranch },
       { id: 'teams', label: 'Teams', icon: Layers },
       { id: 'agents', label: 'Agents', icon: Bot },
       { id: 'memories', label: 'Memories', icon: Brain },
@@ -196,7 +199,9 @@ export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, ch
           <div className="flex items-center gap-3 shrink-0">{headerAction}</div>
         </header>
 
-        <main className="flex-1 p-6 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main className={`flex-1 w-full mx-auto ${activeSection === 'workflows' ? 'p-4' : 'p-6 max-w-[1400px]'}`}>
+          {children}
+        </main>
       </div>
     </div>
   );

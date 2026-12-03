@@ -16,6 +16,9 @@ const teamSchema = z.object({
   workflow_type: z.enum(['orchestrator', 'sequential', 'router', 'custom_dag']).default('orchestrator'),
   entry_agent: z.number().int().positive().nullable().optional(),
   workflow_config: z.string().nullable().optional(),
+  output_contract: z.enum(['last_message', 'entry_agent_final', 'structured_json']).default('last_message'),
+  output_schema: z.string().nullable().optional(),
+  canvas_layout: z.string().nullable().optional(),
   agents: z.array(teamAgentItemSchema).default([]),
 });
 
@@ -95,6 +98,10 @@ export function createTeamsAndSessionsRouters(
         JSON.parse(data.workflow_config);
       }
 
+      if (data.output_schema) {
+        JSON.parse(data.output_schema);
+      }
+
       const teamId = await db.transaction(async (trx) => {
         const [id] = await trx('teams').insert({
           name: data.name,
@@ -102,6 +109,9 @@ export function createTeamsAndSessionsRouters(
           workflow_type: data.workflow_type,
           entry_agent: data.entry_agent ?? null,
           workflow_config: data.workflow_config ?? null,
+          output_contract: data.output_contract,
+          output_schema: data.output_schema ?? null,
+          canvas_layout: data.canvas_layout ?? null,
         });
 
         const members = [...data.agents];
@@ -155,6 +165,12 @@ export function createTeamsAndSessionsRouters(
         if (data.workflow_type !== undefined) patch.workflow_type = data.workflow_type;
         if (data.entry_agent !== undefined) patch.entry_agent = data.entry_agent;
         if (data.workflow_config !== undefined) patch.workflow_config = data.workflow_config;
+        if (data.output_contract !== undefined) patch.output_contract = data.output_contract;
+        if (data.output_schema !== undefined) {
+          if (data.output_schema) JSON.parse(data.output_schema);
+          patch.output_schema = data.output_schema;
+        }
+        if (data.canvas_layout !== undefined) patch.canvas_layout = data.canvas_layout;
 
         await trx('teams').where({ id }).update(patch);
 
@@ -201,10 +217,22 @@ export function createTeamsAndSessionsRouters(
 
   // --- SESSIONS ---
   const sessionsRouter = Router();
-  const sessionSchema = z.object({
-    title: z.string().trim().min(1),
+  const sessionCreateSchema = z
+    .object({
+      title: z.string().trim().min(1),
+      description: z.string().nullable().optional(),
+      team: z.number().int().positive().nullable().optional(),
+      workflow: z.number().int().positive().nullable().optional(),
+    })
+    .refine((d) => Boolean(d.team || d.workflow), {
+      message: 'Session must target either a team or a workflow.',
+    });
+
+  const sessionUpdateSchema = z.object({
+    title: z.string().trim().min(1).optional(),
     description: z.string().nullable().optional(),
-    team: z.number().int().positive(),
+    team: z.number().int().positive().nullable().optional(),
+    workflow: z.number().int().positive().nullable().optional(),
   });
 
   sessionsRouter.get(
@@ -212,9 +240,16 @@ export function createTeamsAndSessionsRouters(
     asyncHandler(async (req, res) => {
       const search = String(req.query.search || '').trim();
       const teamId = req.query.team ? Number(req.query.team) : null;
+      const workflowId = req.query.workflow ? Number(req.query.workflow) : null;
       let q = db('sessions')
-        .join('teams', 'sessions.team', 'teams.id')
-        .select('sessions.*', 'teams.name as team_name', 'teams.workflow_type')
+        .leftJoin('teams', 'sessions.team', 'teams.id')
+        .leftJoin('workflows', 'sessions.workflow', 'workflows.id')
+        .select(
+          'sessions.*',
+          'teams.name as team_name',
+          'teams.workflow_type',
+          'workflows.name as workflow_name',
+        )
         .orderBy('sessions.updated_at', 'desc')
         .orderBy('sessions.id', 'desc');
       if (search) {
@@ -222,6 +257,9 @@ export function createTeamsAndSessionsRouters(
       }
       if (teamId) {
         q = q.where('sessions.team', teamId);
+      }
+      if (workflowId) {
+        q = q.where('sessions.workflow', workflowId);
       }
       res.json({ data: await q });
     }),
@@ -232,9 +270,15 @@ export function createTeamsAndSessionsRouters(
     asyncHandler(async (req, res) => {
       const id = parseId(req.params.id);
       const session = await db('sessions')
-        .join('teams', 'sessions.team', 'teams.id')
+        .leftJoin('teams', 'sessions.team', 'teams.id')
+        .leftJoin('workflows', 'sessions.workflow', 'workflows.id')
         .where('sessions.id', id)
-        .select('sessions.*', 'teams.name as team_name', 'teams.workflow_type')
+        .select(
+          'sessions.*',
+          'teams.name as team_name',
+          'teams.workflow_type',
+          'workflows.name as workflow_name',
+        )
         .first();
       if (!session) {
         res.status(404).json({ error: 'Session not found' });
@@ -248,11 +292,12 @@ export function createTeamsAndSessionsRouters(
   sessionsRouter.post(
     '/',
     asyncHandler(async (req, res) => {
-      const data = sessionSchema.parse(req.body);
+      const data = sessionCreateSchema.parse(req.body);
       const [id] = await db('sessions').insert({
         title: data.title,
         description: data.description ?? null,
-        team: data.team,
+        team: data.team ?? null,
+        workflow: data.workflow ?? null,
       });
       const created = await db('sessions').where({ id }).first();
       res.status(201).json({ data: created });
@@ -263,11 +308,12 @@ export function createTeamsAndSessionsRouters(
     '/:id',
     asyncHandler(async (req, res) => {
       const id = parseId(req.params.id);
-      const data = sessionSchema.partial().parse(req.body);
+      const data = sessionUpdateSchema.parse(req.body);
       const patch: Record<string, unknown> = { updated_at: db.fn.now() };
       if (data.title !== undefined) patch.title = data.title;
       if (data.description !== undefined) patch.description = data.description;
       if (data.team !== undefined) patch.team = data.team;
+      if (data.workflow !== undefined) patch.workflow = data.workflow;
       const count = await db('sessions').where({ id }).update(patch);
       if (!count) {
         res.status(404).json({ error: 'Session not found' });

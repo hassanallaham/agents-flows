@@ -23,6 +23,19 @@ export interface PromptTemplateContext {
   skills: Array<{ name: string; description: string; has_scripts: boolean }>;
   tools: Array<{ name: string; description: string }>;
   outputSchema: string | null;
+  workflow?: {
+    iteration: number;
+    maxIterations: number;
+    lastOutput: string;
+    historySummary: Array<{
+      step: number;
+      nodeId: string;
+      nodeLabel: string;
+      iteration: number;
+      summary: string;
+    }>;
+  };
+  nodes?: Record<string, { output: string; json?: unknown; status: string }>;
 }
 
 export function renderSystemPrompt(templateSource: string, ctx: PromptTemplateContext): string {

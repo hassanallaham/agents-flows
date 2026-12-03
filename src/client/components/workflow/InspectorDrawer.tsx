@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { PanelRightClose, PanelRightOpen, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../api.ts';
 import { useWorkflowStore } from '../../store/workflowStore.ts';
 import { btnDangerClass, btnPrimaryClass, btnSecondaryClass, inputClass } from '../UiPrimitives.tsx';
 
 interface InspectorDrawerProps {
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onDeleteEdge: (edgeId: string) => void;
 }
 
-export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
+export function InspectorDrawer({
+  collapsed = false,
+  onToggleCollapse,
+  onDeleteEdge,
+}: InspectorDrawerProps) {
   const nodes = useWorkflowStore((s) => s.nodes);
   const edges = useWorkflowStore((s) => s.edges);
   const selectedNodeId = useWorkflowStore((s) => s.selectedNodeId);
@@ -39,10 +45,44 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
     }
   }, [selectedNode?.id, selectedNode?.type, selectedNode?.data?.agentId]);
 
+  if (collapsed) {
+    return (
+      <aside className="w-10 shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] flex flex-col items-center py-2.5 gap-3 h-full select-none">
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+          aria-label="Expand Inspector"
+          title="Expand Inspector"
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+        <span className="[writing-mode:vertical-rl] text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
+          Inspector
+        </span>
+      </aside>
+    );
+  }
+
+  const collapseBtn = onToggleCollapse ? (
+    <button
+      type="button"
+      onClick={onToggleCollapse}
+      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+      aria-label="Collapse Inspector"
+      title="Collapse Inspector"
+    >
+      <PanelRightClose className="w-3.5 h-3.5" />
+    </button>
+  ) : null;
+
   if (!selectedNode && !selectedEdge) {
     return (
       <aside className="w-80 shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--text-muted)]">
-        <div className="font-semibold text-sm text-[var(--text-primary)] mb-2">Inspector</div>
+        <div className="flex items-center justify-between mb-2">
+          <div className="font-semibold text-sm text-[var(--text-primary)]">Inspector</div>
+          {collapseBtn}
+        </div>
         <p className="leading-relaxed">
           Select any node or edge on the canvas to configure overrides, conditional branches, loop limits, vector retrieval, or structural bindings.
         </p>
@@ -54,12 +94,15 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
     const isBack = Boolean((selectedEdge.data as any)?.isLoopBack);
     return (
       <aside className="w-80 shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4 overflow-y-auto">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold">Edge Inspector</h3>
-          <button type="button" onClick={() => onDeleteEdge(selectedEdge.id)} className={btnDangerClass}>
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Remove</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => onDeleteEdge(selectedEdge.id)} className={btnDangerClass}>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Remove</span>
+            </button>
+            {collapseBtn}
+          </div>
         </div>
         <div className="text-xs font-mono text-[var(--text-muted)] space-y-1">
           <div>From: {selectedEdge.source} ({selectedEdge.sourceHandle || 'exec_out'})</div>
@@ -92,13 +135,16 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
 
   const renderHeader = (title: string) => (
     <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-hairline)]">
-      <div>
-        <div className="text-sm font-bold">{title}</div>
-        <div className="text-[11px] font-mono text-[var(--text-muted)]">{node.id} · {node.type}</div>
+      <div className="min-w-0">
+        <div className="text-sm font-bold truncate">{title}</div>
+        <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">{node.id} · {node.type}</div>
       </div>
-      <button type="button" onClick={() => removeNodeById(node.id)} className={btnDangerClass} title="Remove from canvas">
-        <Trash2 className="w-3.5 h-3.5" />
-      </button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button type="button" onClick={() => removeNodeById(node.id)} className={btnDangerClass} title="Remove from canvas">
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+        {collapseBtn}
+      </div>
     </div>
   );
 
@@ -256,6 +302,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Bound Team</span>
           <select
+            id="team-node-id"
+            name="teamNodeId"
             value={data.teamId || ''}
             onChange={(e) => {
               const t = catalog.teams.find((x) => x.id === Number(e.target.value));
@@ -279,6 +327,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="text-xs font-semibold">Team Output Contract</span>
               <select
+                id="team-output-contract"
+                name="teamOutputContract"
                 value={team.output_contract || 'last_message'}
                 onChange={async (e) => {
                   await apiRequest(`/api/teams/${team.id}`, {
@@ -313,6 +363,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Label</span>
           <input
+            id="ifelse-node-label"
+            name="ifElseNodeLabel"
             type="text"
             value={data.label || 'If-Else Branch'}
             onChange={(e) => updateNodeData(node.id, { label: e.target.value })}
@@ -322,6 +374,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Max Loop Iterations (Safety Cap)</span>
           <input
+            id="ifelse-max-iterations"
+            name="ifElseMaxIterations"
             type="number"
             min={1}
             max={20}
@@ -361,6 +415,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <div key={c.id} className="p-2.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <input
+                  id={`ifelse-case-label-${idx}`}
+                  name={`ifElseCaseLabel_${idx}`}
                   type="text"
                   value={c.label || c.id}
                   onChange={(e) => {
@@ -379,6 +435,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
                 </button>
               </div>
               <select
+                id={`ifelse-case-eval-${idx}`}
+                name={`ifElseCaseEval_${idx}`}
                 value={c.evaluator}
                 onChange={(e) => {
                   const copy = [...cases];
@@ -397,6 +455,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
               {(c.evaluator === 'json_path' || c.evaluator === 'numeric_compare') && (
                 <div className="grid grid-cols-2 gap-1.5">
                   <input
+                    id={`ifelse-case-path-${idx}`}
+                    name={`ifElseCasePath_${idx}`}
                     type="text"
                     placeholder={c.evaluator === 'json_path' ? '$.status' : '$iteration'}
                     value={c.path || ''}
@@ -408,6 +468,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
                     className={inputClass}
                   />
                   <select
+                    id={`ifelse-case-op-${idx}`}
+                    name={`ifElseCaseOp_${idx}`}
                     value={c.operator || 'eq'}
                     onChange={(e) => {
                       const copy = [...cases];
@@ -431,6 +493,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
               {c.evaluator === 'llm_rubric' ? (
                 <>
                   <textarea
+                    id={`ifelse-case-rubric-${idx}`}
+                    name={`ifElseCaseRubric_${idx}`}
                     rows={2}
                     placeholder="Natural language condition rubric..."
                     value={c.rubric || ''}
@@ -442,6 +506,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
                     className={inputClass}
                   />
                   <select
+                    id={`ifelse-case-model-${idx}`}
+                    name={`ifElseCaseModel_${idx}`}
                     value={c.modelId || ''}
                     onChange={(e) => {
                       const copy = [...cases];
@@ -460,6 +526,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
                 </>
               ) : (
                 <input
+                  id={`ifelse-case-pattern-${idx}`}
+                  name={`ifElseCasePattern_${idx}`}
                   type="text"
                   placeholder={c.evaluator === 'regex' ? 'e.g. ^APPROVED' : 'Match pattern or value'}
                   value={c.pattern ?? c.value ?? ''}
@@ -489,6 +557,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Search Mode</span>
           <select
+            id="kb-search-mode"
+            name="kbSearchMode"
             value={data.searchMode || 'hybrid'}
             onChange={(e) => updateNodeData(node.id, { searchMode: e.target.value })}
             className={inputClass}
@@ -502,6 +572,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
           <label className="block space-y-1">
             <span className="text-xs font-semibold">Top K</span>
             <input
+              id="kb-top-k"
+              name="kbTopK"
               type="number"
               min={1}
               max={20}
@@ -513,6 +585,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
           <label className="block space-y-1">
             <span className="text-xs font-semibold">Min Score</span>
             <input
+              id="kb-min-score"
+              name="kbMinScore"
               type="number"
               step="0.05"
               min={0}
@@ -526,6 +600,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Embedder Model</span>
           <select
+            id="kb-embedder-model"
+            name="kbEmbedderModel"
             value={data.embedderId || ''}
             onChange={(e) => updateNodeData(node.id, { embedderId: e.target.value ? Number(e.target.value) : null })}
             className={inputClass}
@@ -541,6 +617,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Reranker Model</span>
           <select
+            id="kb-reranker-model"
+            name="kbRerankerModel"
             value={data.rerankerId || ''}
             onChange={(e) => updateNodeData(node.id, { rerankerId: e.target.value ? Number(e.target.value) : null })}
             className={inputClass}
@@ -572,6 +650,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
 
           <div className="flex gap-1.5">
             <input
+              id="kb-test-query"
+              name="kbTestQuery"
               type="text"
               value={kbQuery}
               onChange={(e) => setKbQuery(e.target.value)}
@@ -622,6 +702,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <div className="text-[var(--text-muted)]">{tool.description}</div>
             <label className="flex items-center gap-2 font-semibold cursor-pointer">
               <input
+                id="tool-node-enabled"
+                name="toolNodeEnabled"
                 type="checkbox"
                 checked={Boolean(tool.is_enabled)}
                 onChange={async (e) => {
@@ -636,6 +718,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             </label>
             <label className="flex items-center gap-2 font-semibold cursor-pointer">
               <input
+                id="tool-node-approval"
+                name="toolNodeApproval"
                 type="checkbox"
                 checked={Boolean(tool.require_approval)}
                 onChange={async (e) => {
@@ -662,6 +746,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Owner Agent</span>
           <select
+            id="memory-owner-agent"
+            name="memoryOwnerAgent"
             value={data.agentId || ''}
             onChange={(e) => updateNodeData(node.id, { agentId: e.target.value ? Number(e.target.value) : null })}
             className={inputClass}
@@ -682,6 +768,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="font-semibold">Retention Mode</span>
               <select
+                id="memory-retention-mode"
+                name="memoryRetentionMode"
                 value={memConfig.mode}
                 onChange={(e) => setMemConfig({ ...memConfig, mode: e.target.value })}
                 className={inputClass}
@@ -694,6 +782,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="font-semibold">Top-K Auto Recall</span>
               <input
+                id="memory-top-k"
+                name="memoryTopK"
                 type="number"
                 min={1}
                 max={20}
@@ -704,6 +794,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             </label>
             <label className="flex items-center gap-2 font-semibold cursor-pointer">
               <input
+                id="memory-auto-recall"
+                name="memoryAutoRecall"
                 type="checkbox"
                 checked={Boolean(memConfig.auto_recall)}
                 onChange={(e) => setMemConfig({ ...memConfig, auto_recall: e.target.checked })}

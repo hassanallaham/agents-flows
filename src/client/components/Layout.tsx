@@ -10,6 +10,8 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Server,
   Settings,
@@ -87,26 +89,42 @@ const NAV_GROUPS: NavGroup[] = [
 
 interface LayoutProps {
   activeSection: NavSection;
-  breadcrumb: string;
+  breadcrumb?: string;
   onNavigate: (section: NavSection) => void;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
 }
 
-export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, children }: LayoutProps) {
+export function Layout({ activeSection, onNavigate, headerAction, children }: LayoutProps) {
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  const sidebarContent = (
+  const renderSidebarContent = (collapsed: boolean) => (
     <div className="flex h-full flex-col justify-between bg-[var(--bg-surface)] border-r border-[var(--border-hairline)]">
-      <div>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-hairline)]">
+      <div className="min-h-0 flex flex-col flex-1">
+        <div
+          className={`flex items-center ${
+            collapsed ? 'justify-center px-2 py-3.5' : 'justify-between px-4 py-3.5'
+          } border-b border-[var(--border-hairline)] shrink-0`}
+        >
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sessions')}
+              className="text-xl font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              agents-flows
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onNavigate('sessions')}
-            className="text-xl font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="hidden lg:inline-flex p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            agents-flows
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
           <button
             type="button"
@@ -118,12 +136,16 @@ export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, ch
           </button>
         </div>
 
-        <nav className="px-3 py-4 space-y-5 overflow-y-auto max-h-[calc(100vh-120px)]">
-          {NAV_GROUPS.map((group) => (
+        <nav className={`flex-1 overflow-y-auto ${collapsed ? 'px-1.5 py-3 space-y-3' : 'px-3 py-4 space-y-5'}`}>
+          {NAV_GROUPS.map((group, groupIdx) => (
             <div key={group.label}>
-              <div className="px-3 mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
-                {group.label}
-              </div>
+              {!collapsed ? (
+                <div className="px-3 mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                  {group.label}
+                </div>
+              ) : (
+                groupIdx > 0 && <div className="mx-2 mb-2 border-t border-[var(--border-hairline)]" />
+              )}
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
@@ -132,18 +154,22 @@ export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, ch
                     <button
                       key={item.id}
                       type="button"
+                      title={item.label}
+                      aria-label={item.label}
                       onClick={() => {
                         onNavigate(item.id);
                         setMobileOpen(false);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`w-full flex items-center ${
+                        collapsed ? 'justify-center px-2 py-2' : 'gap-2.5 px-3 py-2'
+                      } text-sm rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
                           ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] font-semibold'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
+                      {!collapsed && <span>{item.label}</span>}
                     </button>
                   );
                 })}
@@ -153,14 +179,18 @@ export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, ch
         </nav>
       </div>
 
-      <div className="px-4 py-3 border-t border-[var(--border-hairline)]">
+      <div className={`${collapsed ? 'px-1.5 py-3' : 'px-4 py-3'} border-t border-[var(--border-hairline)] shrink-0`}>
         <button
           type="button"
           onClick={toggleTheme}
-          className="w-full flex items-center justify-between px-3 py-2 text-sm rounded-md border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+          title={theme === 'dark' ? 'Dark Theme' : 'Light Theme'}
+          aria-label={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2' : 'justify-between px-3 py-2'
+          } text-sm rounded-md border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer`}
         >
-          <span>{theme === 'dark' ? 'Dark Theme' : 'Light Theme'}</span>
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          {!collapsed && <span>{theme === 'dark' ? 'Dark Theme' : 'Light Theme'}</span>}
+          {theme === 'dark' ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
         </button>
       </div>
     </div>
@@ -169,34 +199,37 @@ export function Layout({ activeSection, breadcrumb, onNavigate, headerAction, ch
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        {sidebarContent}
+      <aside
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-[width] duration-150 ${
+          sidebarCollapsed ? 'w-14' : 'w-64'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-64 h-full">{sidebarContent}</div>
+          <div className="w-64 h-full">{renderSidebarContent(false)}</div>
           <div className="flex-1 bg-black/60" onClick={() => setMobileOpen(false)} />
         </div>
       )}
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 py-3.5 bg-[var(--bg-canvas)]/95 backdrop-blur border-b border-[var(--border-hairline)]">
+        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-4 px-4 py-2.5 bg-[var(--bg-canvas)]/95 backdrop-blur border-b border-[var(--border-hairline)]">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-md border border-[var(--border-hairline)] text-[var(--text-primary)]"
+              className="p-2 rounded-md border border-[var(--border-hairline)] text-[var(--text-primary)]"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="text-sm text-[var(--text-muted)] truncate">{breadcrumb}</div>
+            <span className="text-base font-bold tracking-tight">agents-flows</span>
           </div>
-
-          <div className="flex items-center gap-3 shrink-0">{headerAction}</div>
+          {headerAction && <div className="flex items-center gap-3 shrink-0">{headerAction}</div>}
         </header>
 
         <main className={`flex-1 w-full mx-auto ${activeSection === 'workflows' ? 'p-4' : 'p-6 max-w-[1400px]'}`}>

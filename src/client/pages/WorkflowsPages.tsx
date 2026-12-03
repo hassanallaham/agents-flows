@@ -21,12 +21,11 @@ import {
   Edit3,
   GitBranch,
   LayoutGrid,
+  MessageSquare,
   Network,
-  Play,
   Plus,
   Redo2,
   Save,
-  Square,
   Trash2,
   Undo2,
   Upload,
@@ -37,6 +36,10 @@ import { useWorkflowStore } from '../store/workflowStore.ts';
 import { WORKFLOW_NODE_TYPES } from '../components/workflow/CustomNodes.tsx';
 import { NodePalette, type PaletteDragPayload } from '../components/workflow/NodePalette.tsx';
 import { InspectorDrawer } from '../components/workflow/InspectorDrawer.tsx';
+import {
+  WorkflowTestChatWindow,
+  type WorkflowChatMessage,
+} from '../components/workflow/WorkflowTestChatWindow.tsx';
 import {
   QuickCreateEntityModal,
   ReassignEntryModal,
@@ -50,7 +53,6 @@ import {
   btnDangerClass,
   btnPrimaryClass,
   btnSecondaryClass,
-  inputClass,
 } from '../components/UiPrimitives.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 
@@ -336,7 +338,14 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
     warnings: Array<{ nodeId?: string; message: string }>;
   } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [runPrompt, setRunPrompt] = useState('');
+  const [paletteCollapsed, setPaletteCollapsed] = useState(false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatSessionId, setChatSessionId] = useState<number | null>(null);
+  const [chatMessages, setChatMessages] = useState<WorkflowChatMessage[]>([]);
+  const [traceSteps, setTraceSteps] = useState<string[]>([]);
+  const [activeNodeLabel, setActiveNodeLabel] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [quickCreateType, setQuickCreateType] = useState<'provider' | 'model' | 'agent' | 'team' | null>(null);
   const [reassignModal, setReassignModal] = useState<ReassignEntryModalState | null>(null);
 
@@ -687,34 +696,174 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
     }
   };
 
-  const handleRunTest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const startNode = store.nodes.find((n) => n.type === 'start');
-    const promptToRun = runPrompt.trim() || String((startNode?.data as any)?.defaultPrompt || '').trim();
-    if (!promptToRun || store.isRunning) return;
-
-    let wfId = store.workflowId;
-    if (!wfId || store.dirty) {
-      const saved = await saveWorkflow(false);
-      if (!saved) return;
-      wfId = saved.id;
+  const refreshChatSession = useCallback(async (sid: number) => {
+    try {
+      const full = await apiRequest<any>(`/api/sessions/${sid}`);
+      if (Array.isArray(full?.messages)) {
+        setChatMessages(full.messages);
+      }
+    } catch {
+      // keep existing messages if refresh fails
     }
+  }, []);
 
-    store.startRunOverlay();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+  const handleSendChat = useCallback(
+    async (promptText: string) => {
+      const promptToRun = promptText.trim();
+      if (!promptToRun || store.isRunning) return;
 
-    await streamWorkflowRun(
-      wfId!,
-      promptToRun,
-      {
-        onEvent: (event, data) => store.handleSseEvent(event, data),
-        onError: (err) => setNotice({ kind: 'err', text: err.message }),
-        onClose: () => store.finishRunOverlay(),
-      },
-      ctrl.signal,
-    );
-  };
+      let wfId = store.workflowId;
+      if (!wfId || store.dirty) {
+        const saved = await saveWorkflow(false);
+        if (!saved) return;
+        wfId = saved.id;
+      }
+
+      setChatError(null);
+      setTraceSteps([]);
+      setActiveNodeLabel(null);
+      const tempUserId = -Date.now();
+      setChatMessages((prev) => [
+        ...prev,
+        { id: tempUserId, role: 'user', name: 'user', content: promptToRun, status: 'completed' },
+      ]);
+
+      store.startRunOverlay(chatSessionId);
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      let boundSid = chatSessionId;
+
+      await streamWorkflowRun(
+        wfId!,
+        promptToRun,
+        {
+          onEvent: (event, data) => {
+            store.handleSseEvent(event, data);
+            if (event === 'session_bound' && data?.sessionId) {
+              boundSid = Number(data.sessionId);
+              setChatSessionId(boundSid);
+            } else if (event === 'node_started') {
+              const label = data.label || data.workflowNodeId;
+              setActiveNodeLabel(label);
+              setTraceSteps((prev) => [...prev, label]);
+            } else if (event === 'loop_iteration') {
+              setTraceSteps((prev) => [...prev, `Loop ${data.iteration}/${data.maxIterations}`]);
+            } else if (event === 'agent_handoff') {
+              setActiveNodeLabel(data.toAgent);
+              setTraceSteps((prev) => [...prev, data.toAgent]);
+            } else if (event === 'tool_call') {
+              setTraceSteps((prev) => [...prev, data.toolName]);
+            } else if (event === 'reasoning_delta') {
+              setActiveNodeLabel(data.agentName);
+              setChatMessages((prev) => {
+                const exists = prev.find((m) => m.id === data.messageId);
+                if (exists) {
+                  return prev.map((m) =>
+                    m.id === data.messageId ? { ...m, reasoning: (m.reasoning || '') + data.delta } : m,
+                  );
+                }
+                return [
+                  ...prev,
+                  {
+                    id: data.messageId,
+                    role: 'assistant',
+                    name: data.agentName,
+                    content: '',
+                    reasoning: data.delta,
+                    status: 'streaming',
+                  },
+                ];
+              });
+            } else if (event === 'token') {
+              setActiveNodeLabel(data.agentName);
+              setChatMessages((prev) => {
+                const exists = prev.find((m) => m.id === data.messageId);
+                if (exists) {
+                  return prev.map((m) =>
+                    m.id === data.messageId ? { ...m, content: (m.content || '') + data.delta } : m,
+                  );
+                }
+                return [
+                  ...prev,
+                  {
+                    id: data.messageId,
+                    role: 'assistant',
+                    name: data.agentName,
+                    content: data.delta,
+                    reasoning: null,
+                    status: 'streaming',
+                  },
+                ];
+              });
+            } else if (event === 'approval_required') {
+              setChatMessages((prev) => {
+                const exists = prev.find((m) => m.id === data.messageId);
+                const row: WorkflowChatMessage = {
+                  id: data.messageId,
+                  role: 'tool',
+                  name: data.toolName,
+                  called_by: data.calledBy,
+                  content: JSON.stringify(data.arguments, null, 2),
+                  status: 'pending_approval',
+                };
+                return exists ? prev.map((m) => (m.id === data.messageId ? row : m)) : [...prev, row];
+              });
+            } else if (event === 'tool_result') {
+              setChatMessages((prev) => {
+                const exists = prev.find((m) => m.id === data.messageId);
+                const row: WorkflowChatMessage = {
+                  id: data.messageId,
+                  role: 'tool',
+                  name: data.toolName,
+                  called_by: exists?.called_by || null,
+                  content: data.content,
+                  approval_note: data.approvalNote,
+                  status: data.status,
+                };
+                return exists ? prev.map((m) => (m.id === data.messageId ? row : m)) : [...prev, row];
+              });
+            } else if (event === 'error') {
+              setChatError(data.message || 'Execution error');
+              setNotice({ kind: 'err', text: data.message || 'Workflow execution failed' });
+            }
+          },
+          onError: (err) => {
+            setChatError(err.message);
+            setNotice({ kind: 'err', text: err.message });
+          },
+          onClose: () => {
+            store.finishRunOverlay();
+            setActiveNodeLabel(null);
+            if (boundSid) {
+              void refreshChatSession(boundSid);
+            }
+          },
+        },
+        ctrl.signal,
+        chatSessionId ?? undefined,
+      );
+    },
+    [chatSessionId, refreshChatSession, saveWorkflow, store],
+  );
+
+  const handleStopChatRun = useCallback(async () => {
+    const sid = store.activeSessionId || chatSessionId;
+    if (sid) {
+      await apiRequest(`/api/sessions/${sid}/stop`, { method: 'POST' });
+    }
+    abortRef.current?.abort();
+    store.finishRunOverlay();
+    setActiveNodeLabel(null);
+  }, [chatSessionId, store]);
+
+  const handleResetChat = useCallback(() => {
+    if (store.isRunning) return;
+    setChatSessionId(null);
+    setChatMessages([]);
+    setTraceSteps([]);
+    setActiveNodeLabel(null);
+    setChatError(null);
+  }, [store.isRunning]);
 
   const handleExportJson = () => {
     const blob = new Blob(
@@ -766,8 +915,11 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const startNode = store.nodes.find((n) => n.type === 'start');
+  const startDefaultPrompt = String((startNode?.data as any)?.defaultPrompt || '').trim();
+
   return (
-    <div className="flex flex-col h-[calc(100vh-100px)] border border-[var(--border-hairline)] rounded-md bg-[var(--bg-surface)] overflow-hidden">
+    <div className="flex flex-col h-[calc(100vh-32px)] border border-[var(--border-hairline)] rounded-md bg-[var(--bg-surface)] overflow-hidden">
       {/* Studio Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -857,6 +1009,17 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
             <Save className="w-3.5 h-3.5" />
             <span>{saving ? 'Saving...' : 'Save'}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setChatOpen((v) => !v)}
+            className={`${btnSecondaryClass} ${
+              chatOpen ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)]' : ''
+            }`}
+            title="Open floating test & chat window"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Test Workflow</span>
+          </button>
         </div>
       </div>
 
@@ -881,6 +1044,8 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
       {/* Three-pane Canvas Workspace */}
       <div className="flex-1 flex min-h-0">
         <NodePalette
+          collapsed={paletteCollapsed}
+          onToggleCollapse={() => setPaletteCollapsed((c) => !c)}
           onQuickCreate={(type) => setQuickCreateType(type as any)}
           onAddNodeFromPalette={addNodeAtCenter}
         />
@@ -928,51 +1093,29 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
           </ReactFlow>
         </div>
 
-        <InspectorDrawer onDeleteEdge={handleDeleteEdge} />
+        <InspectorDrawer
+          collapsed={inspectorCollapsed}
+          onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
+          onDeleteEdge={handleDeleteEdge}
+        />
       </div>
 
-      {/* Bottom Live Test Runner Bar */}
-      <form
-        onSubmit={handleRunTest}
-        className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-      >
-        <input
-          id="workflow-test-prompt"
-          name="workflowTestPrompt"
-          type="text"
-          value={runPrompt}
-          onChange={(e) => setRunPrompt(e.target.value)}
-          placeholder="Test workflow prompt (or leave blank to use Start Trigger default prompt)..."
-          className={`${inputClass} flex-1 min-w-[260px]`}
-        />
-        {store.isRunning ? (
-          <button
-            type="button"
-            onClick={async () => {
-              if (store.activeSessionId) {
-                await apiRequest(`/api/sessions/${store.activeSessionId}/stop`, { method: 'POST' });
-              }
-              abortRef.current?.abort();
-              store.finishRunOverlay();
-            }}
-            className={btnDangerClass}
-          >
-            <Square className="w-3.5 h-3.5" />
-            <span>Stop Run</span>
-          </button>
-        ) : (
-          <button type="submit" className={btnPrimaryClass}>
-            <Play className="w-3.5 h-3.5" />
-            <span>Test Workflow</span>
-          </button>
-        )}
-        {store.lastRunOutput && (
-          <div className="w-full text-xs text-[var(--text-muted)] border-t border-[var(--border-hairline)] pt-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
-            <span className="font-semibold text-[var(--text-primary)]">Last Output: </span>
-            {store.lastRunOutput}
-          </div>
-        )}
-      </form>
+      <WorkflowTestChatWindow
+        open={chatOpen}
+        workflowName={store.workflowName}
+        defaultPrompt={startDefaultPrompt}
+        sessionId={chatSessionId}
+        messages={chatMessages}
+        traceSteps={traceSteps}
+        activeNodeLabel={activeNodeLabel}
+        isRunning={store.isRunning}
+        error={chatError || store.runError}
+        onClose={() => setChatOpen(false)}
+        onResetChat={handleResetChat}
+        onSendMessage={handleSendChat}
+        onStopRun={handleStopChatRun}
+        onRefreshSession={refreshChatSession}
+      />
 
       <ReassignEntryModal
         modal={reassignModal}

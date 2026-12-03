@@ -1,5 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, Brain, Cpu, Database, GitBranch, Layers, Play, Plus, Search, Server, Wrench } from 'lucide-react';
+import {
+  Bot,
+  Brain,
+  Cpu,
+  Database,
+  GitBranch,
+  Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  Plus,
+  Search,
+  Server,
+  Wrench,
+} from 'lucide-react';
 import { useWorkflowStore } from '../../store/workflowStore.ts';
 
 export interface PaletteDragPayload {
@@ -11,11 +25,18 @@ export interface PaletteDragPayload {
 }
 
 interface NodePaletteProps {
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onQuickCreate: (nodeType: string, extra?: Record<string, any>) => void;
   onAddNodeFromPalette: (payload: PaletteDragPayload) => void;
 }
 
-export function NodePalette({ onQuickCreate, onAddNodeFromPalette }: NodePaletteProps) {
+export function NodePalette({
+  collapsed = false,
+  onToggleCollapse,
+  onQuickCreate,
+  onAddNodeFromPalette,
+}: NodePaletteProps) {
   const catalog = useWorkflowStore((s) => s.catalog);
   const [search, setSearch] = useState('');
 
@@ -61,10 +82,42 @@ export function NodePalette({ onQuickCreate, onAddNodeFromPalette }: NodePalette
     </div>
   );
 
+  if (collapsed) {
+    return (
+      <aside className="w-10 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] flex flex-col items-center py-2.5 gap-3 h-full select-none">
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+          aria-label="Expand Node Library"
+          title="Expand Node Library"
+        >
+          <PanelLeftOpen className="w-4 h-4" />
+        </button>
+        <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
+          Node Library
+        </span>
+      </aside>
+    );
+  }
+
   return (
     <aside className="w-64 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] flex flex-col h-full overflow-hidden">
       <div className="p-3 border-b border-[var(--border-hairline)] space-y-2">
-        <div className="text-xs font-semibold text-[var(--text-primary)]">Node Library</div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-[var(--text-primary)]">Node Library</div>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              aria-label="Collapse Node Library"
+              title="Collapse Node Library"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
           <input

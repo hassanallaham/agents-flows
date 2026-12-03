@@ -68,6 +68,8 @@ export function NodePalette({ onQuickCreate, onAddNodeFromPalette }: NodePalette
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
           <input
+            id="palette-node-search"
+            name="paletteNodeSearch"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

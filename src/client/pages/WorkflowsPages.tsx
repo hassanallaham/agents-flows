@@ -54,6 +54,38 @@ import {
 } from '../components/UiPrimitives.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 
+class CanvasErrorBoundary extends React.Component<
+  { onBack: () => void; children: React.ReactNode },
+  { error: string | null }
+> {
+  constructor(props: { onBack: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(err: Error) {
+    return { error: err?.message || 'Canvas rendering error' };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-6 rounded-md border border-red-800/60 bg-[var(--bg-surface)] space-y-4">
+          <div className="flex items-center gap-2 text-red-400 font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Visual Studio encountered a rendering error: {this.state.error}</span>
+          </div>
+          <button type="button" onClick={this.props.onBack} className={btnSecondaryClass}>
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Workflows List</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function createNodeFromPayload(
   payload: PaletteDragPayload,
   position: { x: number; y: number },
@@ -744,14 +776,18 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
             <span>List</span>
           </button>
           <input
+            id="workflow-name-input"
+            name="workflowName"
             type="text"
             value={store.workflowName}
             onChange={(e) => store.setMeta({ workflowName: e.target.value })}
             aria-label="Workflow name"
             className="px-2.5 py-1.5 text-sm font-bold rounded bg-[var(--bg-canvas)] border border-[var(--border-hairline)] focus:outline-none w-56"
           />
-          <label className="hidden md:flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer">
+          <label htmlFor="workflow-reusable-toggle" className="hidden md:flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer">
             <input
+              id="workflow-reusable-toggle"
+              name="workflowReusable"
               type="checkbox"
               checked={store.isReusable}
               onChange={(e) => store.setMeta({ isReusable: e.target.checked })}
@@ -804,7 +840,15 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
           <button type="button" onClick={() => fileInputRef.current?.click()} className={btnSecondaryClass} title="Import JSON">
             <Upload className="w-3.5 h-3.5" />
           </button>
-          <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handleImportJson} className="hidden" />
+          <input
+            id="workflow-import-json"
+            name="workflowImportJson"
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
           <button type="button" onClick={() => saveWorkflow(true)} disabled={saving} className={btnSecondaryClass}>
             <Copy className="w-3.5 h-3.5" />
             <span>Save Copy</span>
@@ -843,7 +887,8 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
 
         <div
           ref={wrapperRef}
-          className="flex-1 relative min-w-0 h-full"
+          className="flex-1 relative min-w-0 min-h-[460px] h-full"
+          style={{ width: '100%', height: '100%' }}
           onDragOver={(e) => {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
@@ -892,6 +937,8 @@ function WorkflowCanvasStudio({ onBack }: { onBack: () => void }) {
         className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
       >
         <input
+          id="workflow-test-prompt"
+          name="workflowTestPrompt"
           type="text"
           value={runPrompt}
           onChange={(e) => setRunPrompt(e.target.value)}
@@ -1036,14 +1083,16 @@ export function WorkflowsView() {
 
   if (studioOpen) {
     return (
-      <ReactFlowProvider>
-        <WorkflowCanvasStudio
-          onBack={() => {
-            setStudioOpen(false);
-            void loadList();
-          }}
-        />
-      </ReactFlowProvider>
+      <CanvasErrorBoundary onBack={() => setStudioOpen(false)}>
+        <ReactFlowProvider>
+          <WorkflowCanvasStudio
+            onBack={() => {
+              setStudioOpen(false);
+              void loadList();
+            }}
+          />
+        </ReactFlowProvider>
+      </CanvasErrorBoundary>
     );
   }
 
@@ -1085,6 +1134,8 @@ export function WorkflowsView() {
         }
         filters={
           <select
+            id="workflow-kind-filter"
+            name="workflowKindFilter"
             value={filterKind}
             onChange={(e) => setFilterKind(e.target.value as any)}
             className="px-3 py-2 text-sm rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)]"

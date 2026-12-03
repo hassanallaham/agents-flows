@@ -247,6 +247,7 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
   selectEdge: (id) => set({ selectedEdgeId: id, selectedNodeId: null }),
 
   onNodesChange: (changes) => {
+    if (changes.isEmpty()) return;
     set((s) => {
       const nextNodes = changes.applyTo(s.nodes);
       const arr = changes.toArray();
@@ -259,11 +260,14 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
   },
 
   onEdgesChange: (changes) => {
+    if (changes.isEmpty()) return;
     set((s) => {
       const nextEdges = enrichEdgesWithCycleFlags(s.nodes, changes.applyTo(s.edges));
+      const arr = changes.toArray();
+      const nonSelect = arr.some((c) => c.type !== 'select');
       return {
         edges: nextEdges,
-        dirty: true,
+        dirty: s.dirty || nonSelect,
       };
     });
   },

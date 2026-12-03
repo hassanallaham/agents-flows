@@ -70,6 +70,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
           <label className="block space-y-1">
             <span className="text-xs font-semibold">Max Loop Iterations (1–20)</span>
             <input
+              id="edge-max-iterations"
+              name="edgeMaxIterations"
               type="number"
               min={1}
               max={20}
@@ -107,6 +109,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Label</span>
           <input
+            id="start-node-label"
+            name="startNodeLabel"
             type="text"
             value={data.label || 'Start Trigger'}
             onChange={(e) => updateNodeData(node.id, { label: e.target.value })}
@@ -116,6 +120,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Default Test Prompt</span>
           <textarea
+            id="start-node-default-prompt"
+            name="startNodeDefaultPrompt"
             rows={4}
             value={data.defaultPrompt || ''}
             onChange={(e) => updateNodeData(node.id, { defaultPrompt: e.target.value })}
@@ -140,6 +146,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
         <label className="block space-y-1">
           <span className="text-xs font-semibold">Bound Base Agent</span>
           <select
+            id="agent-node-id"
+            name="agentNodeId"
             value={data.agentId || ''}
             onChange={(e) => {
               const ag = catalog.agents.find((a) => a.id === Number(e.target.value));
@@ -166,6 +174,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
 
         <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-2 border-t border-[var(--border-hairline)]">
           <input
+            id="agent-overrides-enabled"
+            name="agentOverridesEnabled"
             type="checkbox"
             checked={overridesEnabled}
             onChange={(e) => updateNodeData(node.id, { overridesEnabled: e.target.checked })}
@@ -178,6 +188,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="text-xs font-semibold">Override LLM Model</span>
               <select
+                id="agent-override-model"
+                name="agentOverrideModel"
                 value={overrides.model_id ?? ''}
                 onChange={(e) =>
                   updateNodeData(node.id, {
@@ -197,6 +209,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="text-xs font-semibold">Override Temperature</span>
               <input
+                id="agent-override-temperature"
+                name="agentOverrideTemperature"
                 type="number"
                 step="0.1"
                 min={0}
@@ -214,6 +228,8 @@ export function InspectorDrawer({ onDeleteEdge }: InspectorDrawerProps) {
             <label className="block space-y-1">
               <span className="text-xs font-semibold">Override System Prompt</span>
               <textarea
+                id="agent-override-prompt"
+                name="agentOverridePrompt"
                 rows={4}
                 value={overrides.system_prompt ?? ''}
                 placeholder="Leave blank to inherit base prompt"

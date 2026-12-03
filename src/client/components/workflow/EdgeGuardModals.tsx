@@ -40,7 +40,13 @@ export function ReassignEntryModal({
             No other members remain in this team. Add another Agent to the team first before removing its starting agent.
           </div>
         ) : (
-          <select value={effectiveId} onChange={(e) => setSelectedId(e.target.value)} className={inputClass}>
+          <select
+            id="reassign-entry-agent-select"
+            name="newEntryAgentId"
+            value={effectiveId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            className={inputClass}
+          >
             {modal.candidates.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -165,6 +171,8 @@ export function QuickCreateEntityModal({
         <h3 className="text-base font-bold capitalize">Create {entityType}</h3>
         {error && <div className="text-xs text-red-400">{error}</div>}
         <input
+          id="quick-create-name"
+          name="quickCreateName"
           type="text"
           required
           placeholder={`${entityType} name`}
@@ -175,7 +183,7 @@ export function QuickCreateEntityModal({
 
         {entityType === 'provider' && (
           <>
-            <select value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
+            <select id="quick-create-provider-type" name="providerProtocol" value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
               <option value="openai">openai</option>
               <option value="anthropic">anthropic</option>
               <option value="google">google</option>
@@ -183,6 +191,8 @@ export function QuickCreateEntityModal({
               <option value="fake">fake</option>
             </select>
             <input
+              id="quick-create-provider-url"
+              name="providerBaseUrl"
               type="text"
               placeholder="Base URL (e.g. https://api.openai.com/v1)"
               value={extra}
@@ -195,6 +205,8 @@ export function QuickCreateEntityModal({
         {entityType === 'model' && (
           <>
             <select
+              id="quick-create-model-provider"
+              name="modelProviderId"
               value={selectedRef || String(catalog.providers[0]?.id || '')}
               onChange={(e) => setSelectedRef(e.target.value)}
               className={inputClass}
@@ -205,7 +217,7 @@ export function QuickCreateEntityModal({
                 </option>
               ))}
             </select>
-            <select value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
+            <select id="quick-create-model-type" name="modelType" value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
               <option value="llm">llm</option>
               <option value="embedder">embedder</option>
               <option value="reranker">reranker</option>
@@ -216,13 +228,15 @@ export function QuickCreateEntityModal({
         {entityType === 'agent' && (
           <>
             <input
+              id="quick-create-agent-desc"
+              name="agentDescription"
               type="text"
               placeholder="Role description"
               value={extra}
               onChange={(e) => setExtra(e.target.value)}
               className={inputClass}
             />
-            <select value={selectedRef} onChange={(e) => setSelectedRef(e.target.value)} className={inputClass}>
+            <select id="quick-create-agent-model" name="agentModelId" value={selectedRef} onChange={(e) => setSelectedRef(e.target.value)} className={inputClass}>
               <option value="">Leave unconfigured (wire Model node on canvas)</option>
               {catalog.models
                 .filter((m) => m.type === 'llm')
@@ -237,13 +251,15 @@ export function QuickCreateEntityModal({
 
         {entityType === 'team' && (
           <>
-            <select value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
+            <select id="quick-create-team-workflow" name="teamWorkflowType" value={subType} onChange={(e) => setSubType(e.target.value)} className={inputClass}>
               <option value="orchestrator">orchestrator</option>
               <option value="sequential">sequential</option>
               <option value="router">router</option>
               <option value="custom_dag">custom_dag</option>
             </select>
             <select
+              id="quick-create-team-entry"
+              name="teamEntryAgentId"
               value={selectedRef || String(catalog.agents.find((a) => !a.is_system)?.id || '')}
               onChange={(e) => setSelectedRef(e.target.value)}
               className={inputClass}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -22,7 +22,11 @@ function useNodeRuntimeStyle(nodeId: string, selected?: boolean) {
   const isCompleted = useWorkflowStore((s) => Boolean(s.completedNodeIds[nodeId]));
   const isError = useWorkflowStore((s) => Boolean(s.errorNodeIds[nodeId]));
   const outputPreview = useWorkflowStore((s) => s.nodeOutputs[nodeId]);
-  const approvals = useWorkflowStore((s) => s.pendingApprovals.filter((p) => p.workflowNodeId === nodeId));
+  const pendingApprovals = useWorkflowStore((s) => s.pendingApprovals);
+  const approvals = useMemo(
+    () => pendingApprovals.filter((p) => p.workflowNodeId === nodeId),
+    [pendingApprovals, nodeId],
+  );
   const activeSessionId = useWorkflowStore((s) => s.activeSessionId);
   const clearPendingApproval = useWorkflowStore((s) => s.clearPendingApproval);
 

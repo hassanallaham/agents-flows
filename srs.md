@@ -1,74 +1,101 @@
 # Software Requirements Specification (SRS): `agents-flows`
 
-**Version:** 1.0 (Implementation-Ready)  
+**Version:** 2.0 (Unified Core Platform + Visual Workflow Studio Specification)  
 **App Name:** `agents-flows`  
-**Architecture:** React SPA + Node.js / Express REST & SSE Backend + SQLite (`better-sqlite3` + `knex` + `sqlite-vec`)
+**Architecture:** React 19 SPA (`@xyflow/react` v13 + `@dagrejs/dagre` + `zustand`) + Node.js / Express REST & SSE Backend + SQLite (`better-sqlite3` + `knex` + `sqlite-vec`)
 
 ---
 
 ## 1. Introduction & Scope
 
 ### 1.1 Purpose
-`agents-flows` is a modular, extensible, local-first web application for creating, configuring, orchestrating, and conversing with **teams of AI agents** across multiple workflow patterns. Users manage LLM providers, models, agents, contacts, tools, skills, MCP servers, teams, sessions, agent memories, and a structured Knowledge Base through a clean dashboard UI.
+`agents-flows` is a modular, extensible, local-first web application for creating, configuring, visually orchestrating, and conversing with **teams of AI agents and composable multi-team workflows**. Users manage LLM/embedder/reranker providers, models, agents, contacts, tools, skills, MCP servers, teams, reusable visual workflows, sessions, semantic agent memories, and a hybrid-RAG Knowledge Base through both dedicated CRUD screens and an n8n-inspired visual canvas studio.
 
-### 1.2 Version 1 Scope (This Specification)
+### 1.2 Core Platform Capabilities (v1 Baseline Preserved)
 - Full CRUD management (`LIST` with search/filters, `CREATE`, `UPDATE`, `DELETE`) for Providers, Models, Agents, Teams, Tools, Skills, MCPs, Sessions, Agent Memories, Knowledge Base (Categories, Tags, Articles, Media Uploads), and Global Settings.
 - Real-time multi-agent session execution over **Server-Sent Events (SSE)** with reasoning/token streaming, tool call inspection, and **human-in-the-loop tool approval** with optional injected user notes.
-- Four team workflow engines: `orchestrator`, `sequential`, `router`, and `custom_dag`.
-- Filesystem-watched `BaseTool` registry + pre-made tools + `SKILL.md` progressive-disclosure skill bundles + local (`stdio`) and remote (`streamable_http` / `sse`) MCP integration.
-- Built-in **Scriptable Fake LLM Provider** and comprehensive automated test suite under `tests/`.
+- Four team workflow topologies: `orchestrator`, `sequential`, `router`, and `custom_dag`.
+- Filesystem-watched `BaseTool` registry + 20 pre-made tools + `SKILL.md` progressive-disclosure skill bundles + local (`stdio`) and remote (`streamable_http` / `sse`) MCP integration.
+- Built-in **Scriptable Fake LLM Provider** (`fake-llm`, `fake-embedder`, `fake-reranker`) and automated test suite under `tests/`.
 
-### 1.3 Version 2 Scope (Explicitly Deferred, Schema-Ready in v1)
-- **Agentic Hybrid RAG** over Knowledge Base `articles` and `media_uploads`:
-  - Uploaded PDF/Markdown/HTML document parsing and text chunking.
-  - Vector embeddings via `sqlite-vec` + lexical BM25/FTS5 search + configurable `embedder` and `reranker` models.
-  - Automatic re-indexing when the active embedding model changes.
-  - Agentic RAG retrieval tools.
+### 1.3 Visual Workflow Studio & Hybrid RAG Capabilities (v2.0)
+1. **Interactive Visual Canvas (`@xyflow/react` v13)**: Drag-and-drop creation, updating, deletion, selection, and wiring of **Providers**, **LLM Models**, **Embedders**, **Rankers**, **Tools**, **Memory Stores**, **Knowledge/Vector Retrievers**, **Agents**, **Teams**, **Start Triggers**, and **If-Else** branching nodes.
+2. **n8n AI Dual-Port Topology**:
+   - **Top / Bottom Typed Sub-Ports** for structural resource bindings (`Provider → Model/Embedder/Ranker`, `Model → Agent`, `Tools → Agent`, `Memory → Agent`, `Embedder/Ranker → Memory & Retriever`, `Agent ↔ Team`).
+   - **Left / Right Execution Ports** for runtime control and data flow (`Start → Agent/Team/Retriever → If-Else → Next`, **Agent ↔ Agent loops**, **Team ↔ Team loops**, and **Team → Team chaining**).
+3. **First-Class Reusable `workflows` Entity**: Save, version, clone, export/import JSON, validate, and execute multi-team / multi-agent visual workflows independently of single `teams`, with sessions able to target either a **Team** or a **Workflow**.
+4. **Per-Node Instance Overrides**: Override `model`, `temperature`, `max_tokens`, `system_prompt`, `output_type`, or `output_schema` inside a specific workflow node without mutating the shared base `Agent`.
+5. **Deterministic Loops & Multi-Case `If-Else` Evaluators**: Mandatory `max_iterations` safety caps (`1..20`), structured iteration state (`iteration`, `lastOutput`, `historySummary`), and named conditional handles (`case_1..case_N`, `else`) evaluated via JSON path, regex, keyword, numeric comparison, or LLM rubric.
+6. **Vector Indexing & Reranking (`sqlite-vec`)**: Full backend chunking, embedding generation, `sqlite-vec` similarity search + lexical hybrid search, and reranking pipeline powering **Knowledge/Vector Retriever** nodes and optional semantic auto-recall on **Agent Memory** stores.
+7. **Live Canvas Visualizer & Floating Test-Chat Window**: Real-time SSE overlay highlighting active nodes and animated edges on the canvas, paired with a collapsible Studio workspace and a draggable floating **Test & Chat** popup window supporting multi-turn conversation and inline tool approvals.
 
 ---
 
 ## 2. Technology Stack & Directory Structure
 
-### 2.1 Core Dependencies (Latest Stable Versions)
-- **Runtime / Backend:** Node.js, `express`, `knex`, `better-sqlite3`, `sqlite-vec`, `dotenv`, `zod`, `handlebars`, `chokidar` (reliable cross-platform file watching), `@modelcontextprotocol/sdk` (MCP client), `cheerio` / `@mozilla/readability` + `linkedom` + `turndown` (HTML-to-Markdown extraction for `fetch_url`), `mathjs` (safe arithmetic evaluation for `calculate`).
-- **Frontend:** `react`, `react-dom`, `vite`, `@tailwindcss/vite`, `tailwindcss`, `lucide-react`, `motion` (subtle UI transitions).
-- **Dev & Testing:** `typescript`, `tsx`, `vitest`, `supertest`, `@types/express`, `@types/better-sqlite3`, `@types/node`, `@types/supertest`.
+### 2.1 Core Dependencies
+- **Runtime / Backend:** Node.js (`v22+`), `express`, `knex`, `better-sqlite3`, `sqlite-vec`, `dotenv`, `zod` (v4), `handlebars`, `chokidar`, `@modelcontextprotocol/sdk`, `@google/genai`, `cheerio`, `turndown`, `mathjs`, `adm-zip`, `multer`.
+- **Frontend:** `react` (v19), `react-dom`, `vite`, `@tailwindcss/vite`, `tailwindcss` (v4), `@xyflow/react` (v13), `@dagrejs/dagre`, `zustand` (v5), `lucide-react`, `motion`.
+- **Dev & Testing:** `typescript`, `tsx`, `vitest`, `supertest`, `@types/express`, `@types/better-sqlite3`, `@types/node`, `@types/supertest`, `@types/adm-zip`, `@types/multer`, `@types/turndown`.
 
 ### 2.2 Modular Project Layout
 ```text
 /
 ├── data/
-│   ├── app.sqlite                  # SQLite database file (configurable via env)
-│   ├── skills/                     # Local SKILL.md bundles (<slug>/SKILL.md + scripts/)
-│   └── uploads/                    # Uploaded media files (v1 metadata, v2 RAG ingestion)
+│   ├── app.sqlite                  # SQLite database file (configurable via DB_PATH)
+│   ├── skills/                     # Local SKILL.md bundles (<slug>/SKILL.md + scripts/ + references/)
+│   ├── tools/                      # Custom user-dropped BaseTool modules (*.ts / *.js / *.mjs)
+│   └── uploads/                    # Uploaded media & Knowledge Base documents
 ├── src/
+│   ├── App.tsx                     # Root SPA router & shell
+│   ├── index.css                   # Tailwind v4 theme variables (dark/light) & serif editorial typography
+│   ├── main.tsx
 │   ├── client/                     # React SPA
-│   │   ├── components/             # Sidebar, DataTable, FormFields, ChatStream, DagEditor, etc.
-│   │   ├── context/                # ThemeContext (dark/light), ToastContext
-│   │   ├── hooks/                  # useSseRun, useApiList, etc.
-│   │   ├── pages/                  # LIST / CREATE / UPDATE views per resource + SessionChat + Settings
-│   │   ├── App.tsx
-│   │   └── main.tsx
+│   │   ├── api.ts                  # Typed REST & SSE streaming client
+│   │   ├── components/
+│   │   │   ├── Layout.tsx          # Collapsible left sidebar & mobile drawer (no desktop breadcrumb bar)
+│   │   │   ├── DataTable.tsx       # Reusable searchable/filterable resource tables
+│   │   │   ├── DagEditor.tsx       # Legacy Team custom_dag editor
+│   │   │   ├── UiPrimitives.tsx    # Shared editorial buttons, inputs, headers, banners
+│   │   │   └── workflow/
+│   │   │       ├── CustomNodes.tsx            # Start, Provider, Model, Tool, Memory, Retriever, Agent, Team, If-Else
+│   │   │       ├── NodePalette.tsx            # Collapsible searchable drag-and-drop node library
+│   │   │       ├── InspectorDrawer.tsx        # Collapsible node/edge inspector & KB search tester
+│   │   │       ├── EdgeGuardModals.tsx        # Quick-create entity & Reassign Starting Agent modals
+│   │   │       └── WorkflowTestChatWindow.tsx # Draggable floating multi-turn workflow test & approval chat
+│   │   ├── context/                # ThemeContext (dark default / light)
+│   │   ├── pages/                  # Dedicated CRUD + Chat + Visual Studio views
+│   │   ├── store/
+│   │   │   └── workflowStore.ts    # Zustand v5 canvas state, undo/redo, catalog, SSE runtime overlay
+│   │   └── workflow/
+│   │       ├── autoLayout.ts       # @dagrejs/dagre multi-layer graph auto-layout
+│   │       └── graphRules.ts       # Port typing, isValidConnection rules, cycle detection
 │   └── server/
-│       ├── config/                 # env.ts, constants.ts
-│       ├── db/
-│       │   ├── knex.ts             # Knex + better-sqlite3 init (PRAGMA foreign_keys = ON, WAL mode)
-│       │   ├── migrations/         # Schema tables, indexes, SQLite triggers
-│       │   └── seeds/              # Providers, memories_agent, default settings
-│       ├── providers/              # BaseLlmAdapter + openai, anthropic, google, ollama, fake
-│       ├── engine/                 # WorkflowRunner (orchestrator/sequential/router/custom_dag),
-│       │                           # AgentRunner, ContextBuilder, PromptRenderer (Handlebars), SseBroker
-│       ├── tools/
-│       │   ├── BaseTool.ts         # BaseTool abstract class & Zod contract
-│       │   ├── registry.ts         # Chokidar directory watcher + DB sync + 6-step executor
-│       │   └── builtin/            # All pre-made tool files (*.ts)
-│       ├── skills/                 # Skill loader, folder watcher, frontmatter parser, archive/URL importer
+│       ├── app.ts                  # Express app factory & startup initialization
+│       ├── config/                 # env.ts, logger.ts (terminal structured logger w/ secret redaction)
+│       ├── db/                     # database.ts, schema.ts (v1+v2 tables & triggers), seed.ts
+│       ├── engine/
+│       │   ├── workflowRunner.ts   # Team workflows + Visual Workflow graph runner + Agent invocation loop
+│       │   ├── ifElseEvaluator.ts  # json_path, regex, keyword, numeric_compare, llm_rubric evaluator
+│       │   ├── promptRenderer.ts   # Handlebars compilation + workflow iteration helpers
+│       │   └── sseBroker.ts        # Multi-subscriber SSE run & approval coordinator
 │       ├── mcps/                   # McpManager (lazy pooled stdio / streamable_http / sse clients)
-│       ├── services/               # Search providers (Brave, Tavily, Serper, SearXNG, DuckDuckGo),
-│       │                           # Fetch/Markdown extractor, KB SQL authorizer
-│       └── routes/                 # Express modular routers (/api/*)
-├── tests/                          # All unit, DB/trigger, API, and workflow integration tests
-├── server.ts                       # Express + Vite middleware entry point (port 3000)
+│       ├── providers/              # BaseLlmAdapter + openai, anthropic, google, ollama, fake (chat/embed/rerank)
+│       ├── routes/                 # Modular Express routers (/api/* including workflows.ts & canvas.ts)
+│       ├── services/               # security.ts, fetchUrl.ts, searchWeb.ts, knowledgeSql.ts, vectorIndex.ts
+│       ├── skills/                 # SkillsManager (chokidar + ZIP/URL/MD import)
+│       └── tools/
+│           ├── BaseTool.ts         # BaseTool abstract class & Zod contract
+│           ├── registry.ts         # Chokidar directory watcher + DB sync + 6-step sequential executor
+│           └── builtin/            # All 20 built-in tools (*.ts)
+├── tests/
+│   ├── api/                        # routes.test.ts, workflows-routes.test.ts
+│   ├── db/                         # schema-triggers.test.ts, v2-schema-workflows.test.ts
+│   ├── engine/                     # workflows.test.ts, workflow-canvas-runner.test.ts
+│   └── tools/                      # pipeline.test.ts
+├── server.ts                       # Express + Vite middleware entry point (single port)
+├── README.md
+├── user-manual.md
 ├── srs.md
 ├── package.json
 └── .env.example
@@ -89,19 +116,19 @@ All SQLite connections **must** enable:
 | `name` | `TEXT NOT NULL UNIQUE` | e.g., `"OpenAI"`, `"Ollama"` |
 | `description` | `TEXT DEFAULT NULL` | |
 | `base_url` | `TEXT NOT NULL` | API base URL |
-| `api_key` | `TEXT DEFAULT NULL` | Stored unencrypted per spec; nullable for local providers |
+| `api_key` | `TEXT DEFAULT NULL` | Masked in API responses; nullable for local providers |
 | `compatible_with` | `TEXT NOT NULL CHECK (compatible_with IN ('openai','anthropic','google','ollama','fake'))` | Protocol adapter |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
 **Pre-seeded Providers:**
-1. `OpenAI` (`https://api.openai.com/v1`, `compatible_with: 'openai'`)
-2. `Anthropic` (`https://api.anthropic.com/v1`, `compatible_with: 'anthropic'`)
-3. `Google` (`https://generativelanguage.googleapis.com/v1beta`, `compatible_with: 'google'`)
-4. `llama.cpp` (`http://localhost:8080/v1`, `compatible_with: 'openai'`)
-5. `LM Studio` (`http://localhost:1234/v1`, `compatible_with: 'openai'`)
-6. `Ollama` (`http://localhost:11434`, `compatible_with: 'ollama'`)
-7. `Fake LLM` (`fake://localhost`, `compatible_with: 'fake'`) — seeded when `NODE_ENV !== 'production'` (or togglable in dev/test).
+1. `OpenAI` (`https://api.openai.com/v1`, `openai`)
+2. `Anthropic` (`https://api.anthropic.com/v1`, `anthropic`)
+3. `Google` (`https://generativelanguage.googleapis.com/v1beta`, `google`)
+4. `llama.cpp` (`http://localhost:8080/v1`, `openai`)
+5. `LM Studio` (`http://localhost:1234/v1`, `openai`)
+6. `Ollama` (`http://localhost:11434`, `ollama`)
+7. `Fake LLM` (`fake://localhost`, `fake`) — seeded in dev/test with `fake-llm`, `fake-embedder`, and `fake-reranker`.
 
 ### 3.2 `models`
 | Column | Type & Constraints | Notes |
@@ -124,9 +151,9 @@ All SQLite connections **must** enable:
 | `name` | `TEXT NOT NULL UNIQUE` | |
 | `description` | `TEXT NOT NULL` | Shared with other agents for delegation/routing |
 | `system_prompt` | `TEXT NOT NULL DEFAULT ''` | Handlebars template rendered at runtime |
-| `model` | `INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Indexed; nullable only until configured; blocked from running if `NULL` |
+| `model` | `INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Indexed; nullable when unbound; blocked from execution until configured |
 | `temperature` | `REAL NOT NULL DEFAULT 0.5` | |
-| `max_tokens` | `INTEGER DEFAULT NULL` | Sent only when non-null; clamped/omitted if invalid |
+| `max_tokens` | `INTEGER DEFAULT NULL` | Sent only when non-null |
 | `top_p` | `REAL DEFAULT NULL` | |
 | `top_k` | `INTEGER DEFAULT NULL` | |
 | `min_p` | `REAL DEFAULT NULL` | |
@@ -141,13 +168,11 @@ All SQLite connections **must** enable:
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
 **Required SQLite Triggers on `agents`:**
-- `trg_agents_model_is_llm_insert` (`BEFORE INSERT WHEN NEW.model IS NOT NULL`) & `trg_agents_model_is_llm_update` (`BEFORE UPDATE OF model WHEN NEW.model IS NOT NULL`):
-  Abort with `RAISE(ABORT, 'Agent model must have type = llm')` if `(SELECT type FROM models WHERE id = NEW.model) != 'llm'`.
-- `trg_agents_prevent_system_delete` (`BEFORE DELETE WHEN OLD.is_system = 1`):
-  Abort with `RAISE(ABORT, 'System agents cannot be deleted')`.
+- `trg_agents_model_is_llm_insert` & `trg_agents_model_is_llm_update`: Abort with `RAISE(ABORT, 'Agent model must have type = llm')` unless the referenced model has `type = 'llm'`.
+- `trg_agents_prevent_system_delete`: Abort with `RAISE(ABORT, 'System agents cannot be deleted')` when `OLD.is_system = 1`.
 
 **Pre-seeded Agent:**
-- `memories_agent` (`is_system = 1`, `model = NULL` or bound to `fake-llm` in test/dev; automatically resolves fallback to the first configured `llm` model if unassigned, or alerts user to assign a model). Assigned ONLY the 4 memory tools (`add_memory`, `search_memories`, `update_memory`, `delete_memory`).
+- `memories_agent` (`is_system = 1`) assigned strictly the 4 memory tools (`add_memory`, `search_memories`, `update_memory`, `delete_memory`).
 
 ### 3.4 `agent_contacts`
 | Column | Type & Constraints | Notes |
@@ -156,7 +181,29 @@ All SQLite connections **must** enable:
 | `contact` | `INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE` | Indexed |
 | **Constraints** | `PRIMARY KEY (agent, contact)`, `CHECK (agent <> contact)` | Directed contact (`agent → contact`) |
 
-### 3.5 `agents_memories`
+### 3.5 `agents_memory_configs` (1:1 Memory Store Config) & `agents_memories` (1:N Facts)
+Resolves the distinction between *"1 memory store per agent"* and individual memory entries:
+
+**`agents_memory_configs` (1:1 per Agent):**
+| Column | Type & Constraints | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
+| `agent` | `INTEGER NOT NULL UNIQUE REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE` | Enforces at most 1 Memory Store per Agent |
+| `name` | `TEXT NOT NULL DEFAULT 'Semantic Memory Store'` | Display label on canvas Memory node |
+| `mode` | `TEXT NOT NULL DEFAULT 'hybrid' CHECK (mode IN ('persistent','session_buffer','hybrid'))` | Retention & recall behavior |
+| `max_entries` | `INTEGER NOT NULL DEFAULT 200 CHECK (max_entries > 0)` | Pruning threshold |
+| `top_k` | `INTEGER NOT NULL DEFAULT 5 CHECK (top_k > 0)` | Max semantic memories auto-recalled per turn |
+| `auto_recall` | `BOOLEAN NOT NULL DEFAULT 1` | Auto-inject matching memories into system context |
+| `embedder_model` | `INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL` | Must have `type = 'embedder'` (trigger-enforced) |
+| `reranker_model` | `INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL` | Must have `type = 'reranker'` (trigger-enforced) |
+| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+
+**SQLite Triggers on `agents_memory_configs`:**
+- `trg_memcfg_embedder_insert` & `trg_memcfg_embedder_update`: Abort unless `embedder_model` has `type = 'embedder'`.
+- `trg_memcfg_reranker_insert` & `trg_memcfg_reranker_update`: Abort unless `reranker_model` has `type = 'reranker'`.
+
+**`agents_memories` (1:N stored facts inside an Agent's Memory Store):**
 | Column | Type & Constraints | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
@@ -165,23 +212,30 @@ All SQLite connections **must** enable:
 | `tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of lowercase strings |
 | `memory` | `TEXT NOT NULL` | |
 | `memory_hash` | `TEXT NOT NULL` | SHA-256 of normalized trimmed `memory` |
+| `session_id` | `INTEGER DEFAULT NULL REFERENCES sessions(id) ON UPDATE CASCADE ON DELETE SET NULL` | Origin session trace |
+| `importance` | `REAL NOT NULL DEFAULT 1.0` | |
+| `embedding_model_id` | `INTEGER DEFAULT NULL REFERENCES models(id) ON UPDATE CASCADE ON DELETE SET NULL` | Last embedder model used |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | **Constraint** | `UNIQUE (agent, memory_hash)` | Prevents duplicate memory text per agent |
 
-### 3.6 `teams`
+### 3.6 `teams` & `teams_agents`
+**`teams`:**
 | Column | Type & Constraints | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
 | `name` | `TEXT NOT NULL UNIQUE` | |
 | `description` | `TEXT DEFAULT NULL` | |
 | `workflow_type` | `TEXT NOT NULL DEFAULT 'orchestrator' CHECK (workflow_type IN ('orchestrator','sequential','router','custom_dag'))` | |
-| `entry_agent` | `INTEGER DEFAULT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Required for `orchestrator`, `router`, and `custom_dag` root |
+| `entry_agent` | `INTEGER DEFAULT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Required for `orchestrator`, `router`, and `custom_dag` |
 | `workflow_config` | `TEXT DEFAULT NULL` | JSON configuration for `custom_dag` nodes & conditional edges |
+| `output_contract` | `TEXT NOT NULL DEFAULT 'last_message' CHECK (output_contract IN ('last_message','entry_agent_final','structured_json'))` | Normalized output contract when chaining teams |
+| `output_schema` | `TEXT DEFAULT NULL` | JSON Schema validated when `output_contract = 'structured_json'` |
+| `canvas_layout` | `TEXT DEFAULT NULL` | Optional `{ [nodeId]: { x, y } }` positions |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
-### 3.7 `teams_agents`
+**`teams_agents`:**
 | Column | Type & Constraints | Notes |
 |---|---|---|
 | `team` | `INTEGER NOT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE CASCADE` | Indexed |
@@ -189,331 +243,216 @@ All SQLite connections **must** enable:
 | `position` | `INTEGER NOT NULL DEFAULT 0` | Execution order for `sequential` workflow |
 | **Constraint** | `PRIMARY KEY (team, agent)` | |
 
-**Membership Rule:** Whenever `teams.entry_agent` is set or updated, the backend ensures `(team, entry_agent)` exists in `teams_agents` inside the same transaction, and rejects removing an agent from `teams_agents` while it is the team's `entry_agent`.
+**Membership Rule:** Setting `teams.entry_agent` guarantees `(team, entry_agent)` exists in `teams_agents` in the same transaction; removing the entry agent requires reassigning `entry_agent` first.
 
-### 3.8 `sessions`
+### 3.7 `workflows` (Reusable Visual Workflows)
+| Column | Type & Constraints | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
+| `name` | `TEXT NOT NULL UNIQUE` | |
+| `description` | `TEXT DEFAULT NULL` | |
+| `graph_json` | `TEXT NOT NULL` | Serialized React Flow `{ nodes, edges, viewport, schemaVersion }` |
+| `input_schema` | `TEXT DEFAULT NULL` | Optional JSON Schema for workflow entry inputs |
+| `is_reusable` | `BOOLEAN NOT NULL DEFAULT 1` | Marks workflow reusable / cloneable |
+| `is_template` | `BOOLEAN NOT NULL DEFAULT 0` | Starter template flag |
+| `version` | `INTEGER NOT NULL DEFAULT 1` | Incremented whenever `graph_json` is saved via `PATCH` |
+| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+
+### 3.8 `sessions` & `messages`
+**`sessions`:**
 | Column | Type & Constraints | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
 | `title` | `TEXT NOT NULL` | Indexed |
 | `description` | `TEXT DEFAULT NULL` | |
-| `team` | `INTEGER NOT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Indexed |
+| `team` | `INTEGER DEFAULT NULL REFERENCES teams(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Indexed; nullable when running a Workflow |
+| `workflow` | `INTEGER DEFAULT NULL REFERENCES workflows(id) ON UPDATE CASCADE ON DELETE RESTRICT` | Indexed; nullable when running a Team |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+| **Constraint** | `CHECK (team IS NOT NULL OR workflow IS NOT NULL)` | Each session binds to a Team or a Workflow |
 
-### 3.9 `messages`
+**`messages`:**
 | Column | Type & Constraints | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
 | `session` | `INTEGER NOT NULL REFERENCES sessions(id) ON UPDATE CASCADE ON DELETE CASCADE` | Indexed |
-| `invocation_id` | `TEXT DEFAULT NULL` | Indexed; isolates each agent run / delegation thread for LLM context reconstruction |
-| `parent_message_id` | `INTEGER DEFAULT NULL REFERENCES messages(id) ON UPDATE CASCADE ON DELETE SET NULL` | Links delegated sub-runs to the originating tool-call message |
-| `agent_id` | `INTEGER DEFAULT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE SET NULL` | Indexed; stable FK even if agent is renamed |
+| `invocation_id` | `TEXT DEFAULT NULL` | Indexed; isolates delegated LLM context |
+| `parent_message_id` | `INTEGER DEFAULT NULL REFERENCES messages(id) ON UPDATE CASCADE ON DELETE SET NULL` | Links sub-runs to parent tool call |
+| `agent_id` | `INTEGER DEFAULT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE SET NULL` | Indexed |
 | `role` | `TEXT NOT NULL CHECK (role IN ('user','assistant','tool'))` | |
 | `name` | `TEXT NOT NULL` | Agent name, tool name, or `'user'` |
-| `called_by` | `TEXT DEFAULT NULL` | Agent name that invoked the tool/delegation when `role = 'tool'` or sub-run |
+| `called_by` | `TEXT DEFAULT NULL` | Calling agent name for tool/subagent rows |
 | `content` | `TEXT DEFAULT NULL` | Message body or tool result text |
-| `reasoning` | `TEXT DEFAULT NULL` | Reasoning/thinking trace for `is_reasoner` models |
-| `tool_calls` | `TEXT DEFAULT NULL` | JSON array `[{ id, name, arguments }]` when assistant invokes tools |
-| `tool_call_id` | `TEXT DEFAULT NULL` | Matches `tool_calls[].id` when `role = 'tool'` |
-| `status` | `TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('streaming','pending_approval','approved','rejected','completed','error'))` | Persists approval gates across page reloads |
+| `reasoning` | `TEXT DEFAULT NULL` | Thinking trace for `is_reasoner` models |
+| `tool_calls` | `TEXT DEFAULT NULL` | JSON array `[{ id, name, arguments }]` |
+| `tool_call_id` | `TEXT DEFAULT NULL` | Matches `tool_calls[].id` |
+| `status` | `TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('streaming','pending_approval','approved','rejected','completed','error'))` | |
 | `approval_note` | `TEXT DEFAULT NULL` | Optional user note injected into tool response |
 | `prompt_tokens` | `INTEGER DEFAULT NULL` | |
 | `completion_tokens` | `INTEGER DEFAULT NULL` | |
+| `workflow_node_id` | `TEXT DEFAULT NULL` | Visual node ID that produced the message |
+| `loop_iteration` | `INTEGER DEFAULT NULL` | 1-indexed iteration counter inside loops |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
-### 3.10 `tools` & `agents_tools`
-**`tools`:**
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
-| `name` | `TEXT NOT NULL UNIQUE` | Matches `BaseTool.name` |
-| `description` | `TEXT NOT NULL DEFAULT ''` | Matches `BaseTool.description` |
-| `inputs_schema_json` | `TEXT NOT NULL DEFAULT '{}'` | JSON Schema converted from Zod for UI display |
-| `require_approval` | `BOOLEAN NOT NULL DEFAULT 0` | Synced from `BaseTool.requireApproval` on discovery; user-overridable in UI |
-| `is_enabled` | `BOOLEAN NOT NULL DEFAULT 1` | |
-| `source_path` | `TEXT NOT NULL` | Relative file path inside tools folder |
+### 3.9 `tools`/`agents_tools`, `skills`/`agents_skills`, `mcps`/`agents_mcps`
+- **`tools`**: `id`, `name` (`UNIQUE`), `description`, `inputs_schema_json`, `require_approval`, `is_enabled`, `source_path`. Joined via `agents_tools(agent, tool)`.
+- **`skills`**: `id`, `name` (`UNIQUE`), `slug` (`UNIQUE`), `description`, `instructions`, `folder_path`, `source_url`, `has_scripts`, timestamps. Joined via `agents_skills(agent, skill)`.
+- **`mcps`**: `id`, `name` (`UNIQUE`), `description`, `transport` (`stdio` | `streamable_http` | `sse`), `command`, `args`, `env`, `url`, `headers`, `is_enabled`, `require_approval`, `cached_tools`, timestamps. Joined via `agents_mcps(agent, mcp, allowed_tools)`.
 
-**`agents_tools`:**
-| Column | Type & Constraints |
-|---|---|
-| `agent` | `INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE` |
-| `tool` | `INTEGER NOT NULL REFERENCES tools(id) ON UPDATE CASCADE ON DELETE CASCADE` |
-| **Constraint** | `PRIMARY KEY (agent, tool)` |
+### 3.10 Knowledge Base & Vector Indexing (`categories`, `tags`, `articles`, `articles_tags`, `media_uploads`, `kb_chunks`, `vec_meta`, `vec_*`)
+- **`categories`**: `id`, `name`, `description`, `parent` (`CHECK (parent <> id)`), unique index `(IFNULL(parent, -1), LOWER(name))`, plus recursive CTE triggers preventing cycles (`trg_categories_no_cycle_update`) and duplicate branch names (`trg_categories_branch_unique_insert`, `trg_categories_branch_unique_update`).
+- **`tags`**: `id`, `name` (`UNIQUE`), `description`.
+- **`articles`**: `id`, `title` (`UNIQUE`), `content`, `category`, `source_type` (`manual` | `markdown` | `pdf` | `html`), `source_uri`, timestamps.
+- **`articles_tags`**: `(article, tag)` composite PK.
+- **`media_uploads`**: `id`, `filename`, `mime_type`, `storage_path`, `size_bytes`, `article_id`, `created_at`.
+- **`kb_chunks`**: `id`, `article_id` (FK cascade), `chunk_index`, `content`, `token_count`, `embedder_model_id`, `UNIQUE (article_id, chunk_index)`.
+- **`vec_meta`**: `table_name` (`PRIMARY KEY`), `dimensions`, `embedder_model_id`, `updated_at`.
+- **`vec_kb_chunks` & `vec_agent_memories` (`sqlite-vec` virtual tables)**: Created/rebuilt dynamically when embedding dimensions are initialized; store `rowid` + `embedding float[dim]`.
 
-### 3.11 `skills` & `agents_skills`
-**`skills`:**
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
-| `name` | `TEXT NOT NULL UNIQUE` | Display & activation name |
-| `slug` | `TEXT NOT NULL UNIQUE` | Folder name in `data/skills/<slug>` |
-| `description` | `TEXT NOT NULL` | Injected at Tier 1 into system prompt |
-| `instructions` | `TEXT NOT NULL` | Markdown body of `SKILL.md` |
-| `folder_path` | `TEXT DEFAULT NULL` | Path to bundle directory if disk-backed |
-| `source_url` | `TEXT DEFAULT NULL` | Origin URL if imported from web/Git |
-| `has_scripts` | `BOOLEAN NOT NULL DEFAULT 0` | `1` if `scripts/` contains executable files |
-| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-
-**`agents_skills`:**
-| Column | Type & Constraints |
-|---|---|
-| `agent` | `INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE` |
-| `skill` | `INTEGER NOT NULL REFERENCES skills(id) ON UPDATE CASCADE ON DELETE CASCADE` |
-| **Constraint** | `PRIMARY KEY (agent, skill)` |
-
-### 3.12 `mcps` & `agents_mcps`
-**`mcps`:**
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
-| `name` | `TEXT NOT NULL UNIQUE` | Used as namespace prefix `mcp__<name>__<tool>` |
-| `description` | `TEXT DEFAULT NULL` | |
-| `transport` | `TEXT NOT NULL CHECK (transport IN ('stdio','streamable_http','sse'))` | |
-| `command` | `TEXT DEFAULT NULL` | Required when `transport = 'stdio'` |
-| `args` | `TEXT NOT NULL DEFAULT '[]'` | JSON array string |
-| `env` | `TEXT NOT NULL DEFAULT '{}'` | JSON object string |
-| `url` | `TEXT DEFAULT NULL` | Required when `transport IN ('streamable_http','sse')` |
-| `headers` | `TEXT NOT NULL DEFAULT '{}'` | JSON object string |
-| `is_enabled` | `BOOLEAN NOT NULL DEFAULT 1` | |
-| `require_approval` | `BOOLEAN NOT NULL DEFAULT 0` | Default approval policy for this MCP's tools |
-| `cached_tools` | `TEXT NOT NULL DEFAULT '[]'` | JSON snapshot `[{ name, description, inputSchema }]` |
-| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-
-**`agents_mcps`:**
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `agent` | `INTEGER NOT NULL REFERENCES agents(id) ON UPDATE CASCADE ON DELETE CASCADE` | |
-| `mcp` | `INTEGER NOT NULL REFERENCES mcps(id) ON UPDATE CASCADE ON DELETE CASCADE` | |
-| `allowed_tools` | `TEXT DEFAULT NULL` | JSON array of allowed tool names; `NULL` = all tools from this MCP |
-| **Constraint** | `PRIMARY KEY (agent, mcp)` | |
-
-### 3.13 Knowledge Base Tables (`categories`, `tags`, `articles`, `articles_tags`, `media_uploads`)
-**`categories`:**
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
-| `name` | `TEXT NOT NULL` | Case-insensitive uniqueness within parent & branch |
-| `description` | `TEXT DEFAULT NULL` | |
-| `parent` | `INTEGER DEFAULT NULL REFERENCES categories(id) ON UPDATE CASCADE ON DELETE RESTRICT` | `CHECK (parent <> id)` |
-
-- **Sibling Uniqueness Index:** `CREATE UNIQUE INDEX idx_categories_parent_name ON categories(IFNULL(parent, -1), LOWER(name));`
-- **Recursive CTE Triggers (`BEFORE INSERT` & `BEFORE UPDATE`):**
-  1. **Cycle Prevention (on UPDATE):** Walk upward from `NEW.parent`; abort if `NEW.id` is encountered in its own ancestor chain.
-  2. **Branch Name Uniqueness (on INSERT & UPDATE):** Walk upward from `NEW.parent` (and downward from `NEW.id` on UPDATE); abort if any ancestor or descendant has `LOWER(name) = LOWER(NEW.name)`.
-
-**`tags`:**
-- `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`), `name` (`TEXT NOT NULL UNIQUE`), `description` (`TEXT DEFAULT NULL`).
-
-**`articles`:**
-- `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`)
-- `title` (`TEXT NOT NULL UNIQUE`)
-- `content` (`TEXT DEFAULT NULL`) — Markdown text
-- `category` (`INTEGER DEFAULT NULL REFERENCES categories(id) ON UPDATE CASCADE ON DELETE RESTRICT`)
-- `source_type` (`TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual','markdown','pdf','html'))`)
-- `source_uri` (`TEXT DEFAULT NULL`)
-- `created_at` (`DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`)
-- `updated_at` (`DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`)
-
-**`articles_tags`:**
-- `article` (`INTEGER NOT NULL REFERENCES articles(id) ON UPDATE CASCADE ON DELETE CASCADE`)
-- `tag` (`INTEGER NOT NULL REFERENCES tags(id) ON UPDATE CASCADE ON DELETE CASCADE`)
-- `PRIMARY KEY (article, tag)`
-
-**`media_uploads` (v1 upload metadata, v2 RAG source):**
-- `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`), `filename` (`TEXT NOT NULL`), `mime_type` (`TEXT NOT NULL`), `storage_path` (`TEXT NOT NULL`), `size_bytes` (`INTEGER NOT NULL`), `article_id` (`INTEGER DEFAULT NULL REFERENCES articles(id) ON UPDATE CASCADE ON DELETE SET NULL`), `created_at` (`DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`).
-
-### 3.14 `settings`
-| Column | Type & Constraints | Notes |
-|---|---|---|
-| `key` | `TEXT PRIMARY KEY` | e.g., `search_provider`, `engine_limits`, `workspace_root`, `ui_preferences` |
-| `value` | `TEXT NOT NULL` | JSON-encoded value |
-| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+### 3.11 `settings`
+- `key` (`TEXT PRIMARY KEY`), `value` (`TEXT NOT NULL` JSON), `updated_at`. Keys: `engine_limits`, `search_provider`, `workspace_root`, `ui_preferences`.
 
 ---
 
-## 4. LLM Provider & Model Adapter Layer
+## 4. LLM Provider, Embedding & Reranking Adapter Layer
 
 ### 4.1 Unified `BaseLlmAdapter` Interface
 All adapters implement:
 - `listModels(provider): Promise<DiscoveredModel[]>`
-- `streamChat(request: ChatRequest, signal: AbortSignal): AsyncIterable<LlmStreamEvent>`
-  - Emits: `reasoning_delta`, `content_delta`, `tool_call_delta`, `usage`, `done`.
+- `streamChat(request: ChatRequest, signal: AbortSignal): AsyncIterable<LlmStreamEvent>` (`reasoning_delta`, `content_delta`, `tool_call_delta`, `usage`, `done`)
+- `embed(provider, model, texts: string[]): Promise<number[][]>` (OpenAI `/embeddings`, Google `embedContent`, Ollama `/api/embed`, and deterministic hash-vector embeddings for `fake`)
+- `rerank?(provider, model, query: string, documents: string[]): Promise<Array<{ index: number; score: number }>>` (reranker endpoints + token-overlap/LLM scoring fallback)
 
 ### 4.2 Provider-Specific Parameter Mapping
-When building a request from an `agents` row + `models` row:
-- **`openai` (OpenAI, llama.cpp, LM Studio):** Sends `temperature`, `max_tokens` (only if non-null), `top_p`, `presence_penalty`; omits `top_k`, `min_p`, `repeat_penalty`. If `agent.output_type === 'json'` and `output_schema` is provided, sets `response_format` (`json_schema` or `json_object`). If `model.trained_tool_calling === false`, tools are omitted from the API payload.
-- **`anthropic`:** Sends `system` separately, `max_tokens` (falls back to `4096` if `agent.max_tokens` is null since Anthropic requires `max_tokens`), sends `temperature` OR `top_p` (preferring `temperature` when both are set to avoid Anthropic API rejection), `top_k` if non-null. Maps `is_reasoner` thinking blocks to `reasoning_delta`.
-- **`google`:** Uses Gemini REST/SDK mapping (`systemInstruction`, `generationConfig`: `temperature`, `topP`, `topK`, `maxOutputTokens`, `responseMimeType: 'application/json'` + `responseSchema` when `output_type = 'json'`).
-- **`ollama` (Native `/api/chat`, `/api/tags`, `/api/show`):** Supports all local sampling options (`temperature`, `top_p`, `top_k`, `min_p`, `repeat_penalty`, `presence_penalty`, `num_predict: max_tokens`, `num_ctx: model.context_size`) and `think` / reasoning tokens.
-- **`fake`:** Deterministic/scriptable in-process provider for development and automated `tests/`.
+- **`openai` (OpenAI, llama.cpp, LM Studio):** Sends `temperature`, `max_tokens` (when non-null), `top_p`, `presence_penalty`; sets `response_format` when `output_type = 'json'`; omits tools if `trained_tool_calling === false`.
+- **`anthropic`:** Sends `system` separately, `max_tokens` (default fallback `4096`), `temperature` OR `top_p`, optional `top_k`, and maps thinking blocks to `reasoning_delta`.
+- **`google` (`@google/genai`):** Maps `systemInstruction`, `generationConfig` (`temperature`, `topP`, `topK`, `maxOutputTokens`, `responseMimeType`, `responseSchema`).
+- **`ollama`:** Native `/api/chat`, `/api/tags`, `/api/show`, supporting `temperature`, `top_p`, `top_k`, `min_p`, `repeat_penalty`, `presence_penalty`, `num_predict`, `num_ctx`, and reasoning tokens.
+- **`fake`:** Deterministic in-process provider supporting scriptable test queues, `/tool:<name> <json>` manual testing, `fake-llm`, `fake-embedder`, and `fake-reranker`.
 
-### 4.3 Model Fetching (`POST /api/providers/:id/fetch-models`)
-1. Queries the provider's model listing endpoint (`GET /models` for OpenAI-compatible, `/v1/models` for Anthropic, `/models?key=...` for Google, `/api/tags` + `/api/show` for Ollama).
-2. Returns a **selectable preview array** pre-filled with detected/default capabilities (`type`, `context_size`, `is_reasoner`, `has_vision_capability`, `trained_tool_calling`).
-3. User confirms selected models via `POST /api/providers/:id/import-models`, which **inserts new models** and **preserves user-edited capability fields** on existing `(provider, name)` rows.
+### 4.3 Model Fetching (`POST /api/providers/:id/fetch-models` & `import-models`)
+Queries provider discovery endpoints, previews inferred specs (`type`, `context_size`, `is_reasoner`, `has_vision_capability`, `trained_tool_calling`), inserts newly selected models, and preserves existing user-customized capability fields on `(provider, name)`.
 
 ---
 
-## 5. Multi-Agent & Workflow Execution Engine
+## 5. Visual Canvas Topology, Node Specifications & Edge Safeguards
 
-### 5.1 Handlebars System Prompt Rendering
-Each agent's `system_prompt` is compiled via Handlebars with safe helper utilities (`json`, `eq`, `join`) and the following runtime context:
-```ts
-{
-  date: string, // ISO timestamp
-  agent: { id, name, description },
-  team: { id, name, description, workflow_type },
-  contacts: Array<{ name: string, description: string }>, // Active team contacts only
-  skills: Array<{ name: string, description: string, has_scripts: boolean }>, // Tier 1 only
-  tools: Array<{ name: string, description: string }>,
-  outputSchema: string | null
-}
-```
-If `agent.output_type === 'json'` and `output_schema` is set, the engine also validates final JSON output against `output_schema` (with a clear validation error or structured formatting instruction).
+### 5.1 n8n-Style Dual-Port Rules (`isValidConnection`)
+Every handle displays a clear port label, typed connector styling, and tooltip describing accepted source/target node types.
 
-### 5.2 Team Workflow Modes
-When a user sends a prompt to a `session`:
-1. **`orchestrator`:** Invokes `team.entry_agent`. The entry agent completes the request directly or coordinates team members via `delegate_to` / `message_to`.
-2. **`sequential`:** Executes `teams_agents` ordered by `position ASC`. Agent 1 receives the user message; each subsequent agent receives the user message + previous agent's final output as structured input; the final agent's output closes the run.
-3. **`router`:** Invokes `team.entry_agent` with instructions/tool (`route_to(agent, rationale)`) to classify and transfer execution directly to one specialist team member, whose response is returned as the final answer.
-4. **`custom_dag`:** Executes a directed graph defined in `teams.workflow_config` (`{ nodes: [{ id, agentId }], edges: [{ from, to, condition? }] }`), starting from `entry_agent`. Supports sequential edges and simple expression/LLM-evaluated branch conditions (`condition` string or `"default"`), bounded by max graph hops.
-
-### 5.3 Context Isolation (`invocation_id`) & Safety Guards
-- Every agent execution starts with a unique `invocation_id` (UUID).
-- **UI Timeline** queries all `messages` for `session` ordered chronologically (`id ASC`), displaying nested caller badges (`called_by`) and agent handoffs.
-- **LLM Context Builder** reconstructs messages for an agent using **only** the relevant top-level conversation turns (`invocation_id` matching the root conversation) for root runs, or the isolated `invocation_id` messages for delegated/subagent runs—guaranteeing strict `assistant(tool_calls) → tool(tool_call_id)` validity.
-- **Configurable Guards (from `settings.engine_limits`):**
-  - `max_tool_steps` (default `25` per agent invocation)
-  - `max_delegation_depth` (default `5` nested `delegate_to` / `message_to` / `remind_me` calls)
-  - `tool_timeout_ms` (default `30000`)
-  - Cancellation via `AbortController` when the user triggers **Stop Generation**.
-
-### 5.4 Memory Scoping & `memories_agent`
-- When any agent calls `remind_me({ request })`, the engine invokes `memories_agent` with `executionContext.memoryOwnerId = callerAgent.id`.
-- When `memories_agent` executes `add_memory`, `search_memories`, `update_memory`, or `delete_memory`, those tools read/write `agents_memories` scoped strictly to `executionContext.memoryOwnerId` (or `callerAgent.id` if a regular agent holds the tool directly).
-- If `memories_agent.model` is `NULL`, the engine falls back to the first available `llm` model (or `fake` in dev/test), or returns a clear configuration error if zero LLM models exist.
-
----
-
-## 6. Tooling System & Pre-Made Tools
-
-### 6.1 `BaseTool` Contract & Directory Sync
-Every file in `src/server/tools/builtin/` (and user-added `.ts`/`.js` tool files in the configured tools directory) exports a default instance extending `BaseTool`:
-```ts
-export abstract class BaseTool<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
-  abstract readonly name: string;
-  abstract readonly description: string;
-  abstract readonly inputsSchema: TInput;
-  abstract readonly requireApproval: boolean;
-  abstract execute(input: z.infer<TInput>, ctx: ToolContext): Promise<ToolResult>;
-}
-```
-- **Sync Policy:** At server startup and on file add/change/unlink via `chokidar`, the registry validates each tool and upserts `tools` (`name`, `description`, `inputs_schema_json`, `source_path`). On initial insert, `require_approval` is seeded from `BaseTool.requireApproval`; subsequent UI edits to `require_approval` and `is_enabled` are preserved.
-
-### 6.2 6-Step Tool Execution Pipeline (Sequential per Turn)
-When an LLM emits one or more `tool_calls`, they are processed **sequentially in order**:
-1. **Authorization Check:** Verify the tool is registered, `is_enabled = 1`, and assigned to the current agent (`agents_tools`, `agents_mcps` with `allowed_tools`, or auto-granted `use_skill`/`run_skill_script` when agent has skills). If not, return a `tool` message instructing the agent not to invent tools and listing its exact available tools.
-2. **Schema Validation:** Validate arguments with `tool.inputsSchema.safeParse(args)`. On failure, return a `tool` message detailing validation errors and expected schema.
-3. **Input Parsing:** Use parsed/typed Zod output.
-4. **Human-in-the-Loop Approval Gate:** If `require_approval = true` (from `tools` or `mcps`):
-   - Persist the pending `tool` message with `status = 'pending_approval'`.
-   - Emit SSE `approval_required` event and pause the invocation (`Promise` awaiting user decision or abort).
-   - User submits `{ approved: boolean, note?: string }` via REST.
-   - If **rejected**: persist `status = 'rejected'`, `approval_note = note`, and return `"Tool execution rejected by user." + (note ? " User note: " + note : "")` as the `tool` message so the LLM history stays valid.
-   - If **approved**: persist `status = 'approved'`, `approval_note = note`, and proceed to Step 5.
-5. **Execution:** Run `tool.execute(parsedInput, ctx)` (or MCP client call) with `tool_timeout_ms` timeout protection.
-6. **Result Return:** Persist `status = 'completed'` (or `'error'`), emit SSE `tool_result`, and append `tool` message (appending `"\n[User note: " + note + "]"` if an approval note was provided) to the agent's context.
-
-### 6.3 Pre-Made Tools Catalog
-
-| Tool Name | Key Zod Inputs | Default `requireApproval` | Behavior & Constraints |
+#### A. Structural / Configuration Sub-Ports (Top & Bottom Handles)
+| Source Node (Port) | Target Node (Port) | Cardinality | Synced DB / Config Effect |
 |---|---|---|---|
-| `delegate_to` | `{ agent: string, task: string, context?: string }` | `false` | Synchronous sub-invocation of `agent`. Must be in caller's `agent_contacts` AND current `team` (unless subagent). Respects `max_delegation_depth`. |
-| `message_to` | `{ agent: string, text: string }` | `false` | Synchronous message/question exchange with `agent` in caller's `agent_contacts` & current `team`; returns `agent`'s reply as tool result. |
-| `create_subagent` | `{ name: string, description: string, system_prompt: string, tools?: string[], model?: string }` | `true` | Creates `is_subagent = 1` agent inheriting caller's `model` (unless overridden), `tools` restricted to a **subset of caller's tools**, auto-linked to caller's `agent_contacts` and active `team`. |
-| `bash` | `{ command: string, cwd?: string }` | `true` | Executes shell command within `workspace_root` with timeout & output size cap. |
-| `read_file` | `{ filePath: string, startLine?: number, endLine?: number }` | `false` | Reads full or line-sliced file inside `workspace_root` (path-traversal guarded). |
-| `list` | `{ directoryPath: string }` | `false` | Lists files and folders inside `workspace_root`. |
-| `update_file` | `{ filePath: string, text: string, startLine?: number, endLine?: number }` | `true` | Replaces entire file or `[startLine, endLine]` slice inside `workspace_root`. |
-| `find_in_file` | `{ filePath: string, query: string }` | `false` | Searches file for `query` and returns matching line numbers + lines. |
-| `replace_in_file` | `{ filePath: string, old: string, new: string }` | `true` | Finds and replaces `old` with `new` inside `workspace_root`. |
-| `fetch_url` | `{ url: string }` | `false` | Fetches HTTP(S) URL (blocks private/loopback SSRF IPs unless configured), extracts readable content via Readability + Turndown as Markdown. |
-| `search_web` | `{ query: string, maxResults?: number }` | `false` | Queries configured search provider (`brave`, `tavily`, `serper`, `searxng`, or `duckduckgo` fallback) from `settings`. |
-| `add_memory` | `{ memo: string, category?: string, tags?: string[] }` | `false` | Inserts into `agents_memories` for `memoryOwnerId` (computes `memory_hash`). |
-| `search_memories` | `{ query?: string, category?: string, tag?: string }` | `false` | Searches `agents_memories` scoped to `memoryOwnerId`. |
-| `update_memory` | `{ id: number, memo?: string, category?: string, tags?: string[] }` | `false` | Updates memory owned by `memoryOwnerId`. |
-| `delete_memory` | `{ id: number }` | `false` | Deletes memory owned by `memoryOwnerId`. |
-| `remind_me` | `{ request: string }` | `false` | Delegates memory query/save/update/delete request to system `memories_agent` passing `memoryOwnerId = callerAgent.id`. |
-| `calculate` | `{ expression: string }` | `false` | Evaluates arithmetic expressions safely via `mathjs` (no `eval`). |
-| `knowledge_sql` | `{ sql: string }` | `false` (reads) / `true` (writes) | Runs SQL **strictly** against `categories`, `tags`, `articles`, `articles_tags` using SQLite `setAuthorizer` + AST/statement guard (blocks `PRAGMA`, `ATTACH`, DDL, and all non-KB tables; pauses for approval on `INSERT`/`UPDATE`/`DELETE`). |
-| `use_skill` | `{ name: string }` | `false` | Auto-available when agent has skills; returns full `SKILL.md` instructions + list of `scripts/` and `references/`. |
-| `run_skill_script` | `{ skill: string, script: string, args?: string[] }` | `true` | Executes a script file strictly inside `data/skills/<slug>/scripts/`. |
+| **Provider** (`struct_out`) | **Model / Embedder / Ranker** (`in_provider`) | `1 : N` | Sets `models.provider = provider.id` |
+| **LLM Model** (`struct_out`) | **Agent** (`in_model`) | `1 : N` | Sets `agents.model = model.id` |
+| **Tool** (`struct_out`) | **Agent** (`in_tools`) | `M : N` | Upserts `(agent, tool)` in `agents_tools` |
+| **Memory Store** (`struct_out`) | **Agent** (`in_memory`) | `1 : 1` | Binds `agents_memory_configs.agent = agent.id` |
+| **Embedder** (`struct_out`) | **Memory Store** / **Knowledge Retriever** (`in_embedder`) | `1 : N` | Configures vector embedding model |
+| **Ranker** (`struct_out`) | **Memory Store** / **Knowledge Retriever** (`in_reranker`) | `1 : N` | Configures post-retrieval reranking |
+| **Agent** (`struct_out`) | **Team** (`in_agents`) | `M : N` | Upserts `(team, agent)` in `teams_agents` |
+| **Team** (`struct_out_entry`) | **Agent** (`in_entry_agent`) | `1 : 1` per Team | Sets `teams.entry_agent = agent.id` |
+
+**Strict Rejection Guards:**
+- Connecting an `embedder` or `reranker` model to an Agent's `in_model` port is rejected immediately.
+- Connecting a second `Memory Store` to an Agent or a second `Provider` to a Model is rejected.
+
+#### B. Runtime Execution & Data-Flow Ports (Left & Right Handles)
+| Source Node (Port) | Target Node (Port) | Semantics |
+|---|---|---|
+| **Start Trigger** (`exec_out`) | **Agent** / **Team** / **If-Else** / **Knowledge Retriever** (`exec_in`) | Workflow entry point receiving `{ prompt, variables }` |
+| **Agent** (`exec_out`) | **Agent** / **Team** / **If-Else** / **Knowledge Retriever** (`exec_in`) | Sequential transition or Agent ↔ Agent loop-back |
+| **Team** (`exec_out`) | **Team** / **Agent** / **If-Else** / **Knowledge Retriever** (`exec_in`) | Cross-team composition (`Team A → Team B`) or Team ↔ Team loop |
+| **Knowledge Retriever** (`exec_out`) | **Agent** / **Team** / **If-Else** (`exec_in`) | Passes retrieved + reranked context chunks |
+| **If-Else** (`case_1..case_N`, `else`) | **Agent** / **Team** / **If-Else** / **Knowledge Retriever** (`exec_in`) | Conditional routing or bounded backward loop edge |
+
+### 5.2 Supported Node Types & Overrides
+1. **`start`**: Workflow entry trigger with optional `defaultPrompt`.
+2. **`provider`**: Infrastructure node representing an LLM/embedding provider.
+3. **`model`**: Typed `llm`, `embedder`, or `reranker` model node.
+4. **`tool`**: Discovered tool node with inspector toggles for `is_enabled` and `require_approval`.
+5. **`memory`**: 1:1 `agents_memory_configs` node (`mode`, `top_k`, `auto_recall`, embedder/reranker links).
+6. **`knowledge_retriever`**: Hybrid/vector/lexical KB search node (`topK`, `minScore`, `searchMode`, `embedderId`, `rerankerId`) with in-inspector reindex and live search preview.
+7. **`agent`**: Shows model badge, attached sub-ports, live SSE status/approvals, **"Unconfigured: needs LLM model"** warning badge when `model` is `NULL`, and **Override Base Agent Settings** (`model_id`, `temperature`, `system_prompt`) scoped to the workflow node instance.
+8. **`team`**: Executable team container displaying `workflow_type`, `entry_agent`, and configurable `output_contract` (`last_message`, `entry_agent_final`, `structured_json`).
+9. **`if_else`**: Multi-case router (`case_1..case_N`, `else`) supporting `keyword`, `json_path`, `regex`, `numeric_compare`, and `llm_rubric` evaluators plus mandatory `maxIterations` (`1..20`).
+
+### 5.3 Edge Deletion & Mutation Safeguards
+- **Deleting `Agent → Team` Membership Edge when Agent is `entry_agent`:** Intercepted with the **Reassign Starting Agent** modal requiring selection of a remaining member before committing atomic removal via `DELETE /api/canvas/sync-binding`.
+- **Deleting `Model → Agent` Edge:** Persists `agents.model = NULL` and marks the Agent node **"Unconfigured: needs LLM model"**; server pre-flight validation blocks running until rebound or overridden.
 
 ---
 
-## 7. Skills & MCP Architecture
+## 6. Execution Engine, Loop State & Hybrid RAG
 
-### 7.1 Skills (`SKILL.md` Bundles)
-- **Format:** Each skill folder in `data/skills/<slug>/` contains `SKILL.md` with YAML frontmatter (`name`, `description`) + Markdown instructions, plus optional `scripts/` and `references/` directories.
-- **Ingestion:**
-  1. Disk watcher syncs `data/skills/` automatically.
-  2. UI **Create / Update** lets users author skills in Markdown, upload a `.md` or `.zip` bundle, or import a `SKILL.md` directly from a URL (`source_url`).
-- **Progressive Disclosure:** Only Tier-1 (`name`, `description`) is rendered in `{{skills}}` inside the system prompt. Tier-2 (`instructions` + file list) loads on demand via `use_skill`; Tier-3 executes scripts via `run_skill_script`.
+### 6.1 Handlebars Rendering & Context Isolation (`invocation_id`)
+- Agent system prompts compile via Handlebars with `{ date, agent, team, contacts, teamMembers, skills, tools, outputSchema, workflow, nodes }`, where `workflow` exposes `{ iteration, lastOutput, historySummary }`.
+- Every agent invocation gets a unique `invocation_id` (UUID) so parent/root chats and nested `delegate_to` / `message_to` / `remind_me` sub-runs reconstruct strictly valid `assistant(tool_calls) → tool(tool_call_id)` histories.
+- **Engine Guards (`settings.engine_limits`):** `max_tool_steps` (default `25`), `max_delegation_depth` (default `5`), `tool_timeout_ms` (default `30000`, skipped for orchestration tools `delegate_to`, `message_to`, `remind_me`), and `AbortController` cancellation on **Stop**.
 
-### 7.2 MCPs (`@modelcontextprotocol/sdk`)
-- **Transports Supported:**
-  - Local: `stdio` (`command`, `args`, `env`)
-  - Remote: `streamable_http` and `sse` (`url`, `headers`)
-- **Lifecycle (`McpManager`):**
-  - Lazy connection pooling: connects on first tool call or when user clicks **Test & Sync Tools** (`POST /api/mcps/:id/sync`), caches discovered tools into `mcps.cached_tools`, closes idle clients after configurable inactivity timeout, auto-reconnects on dropped transport, and drains all child processes on server exit.
-- **Namespacing & Filtering:**
-  - Exposed to LLMs as `mcp__<mcp_name>__<tool_name>`.
-  - `agents_mcps.allowed_tools` restricts which tools from that MCP the agent receives (`NULL` = all).
+### 6.2 Team Workflow Topologies & Visual Workflow Graph Runner
+- **Team Modes:** `orchestrator`, `sequential`, `router`, and `custom_dag`.
+- **Visual Workflow Runner (`WorkflowEngine.runWorkflow`):**
+  1. Validates all reachable `Agent` and `Team` nodes have an effective LLM model and valid loop caps.
+  2. Traverses from `start` along `execution` edges, maintaining `WorkflowExecutionState` (`runId`, `initialPrompt`, `iteration`, `maxIterations`, `lastOutput`, `lastJson`, `historySummary`, `nodes`, `vars`).
+  3. Dispatches `agent` (with `overrides`, attached `knowledge_retriever` context, and semantic memory `auto_recall`), `team` (enforcing `output_contract`), `knowledge_retriever` (`hybrid` / `vector` / `lexical` + optional reranker), and `if_else` (ordered evaluator matching + cycle `maxIterations` guard).
+  4. Persists `workflow_node_id` and `loop_iteration` onto `messages` and emits live SSE frames for canvas visualization.
 
----
-
-## 8. Knowledge Base & v1 → v2 Media Readiness
-
-- **CRUD & Hierarchy:** Full UI & API management for `categories` (tree view + cycle/branch-name guards), `tags`, and `articles` (Markdown editor + preview, category selector, multi-tag picker).
-- **v1 Import Helpers:**
-  - Upload `.md` files (saved in `data/uploads/`, recorded in `media_uploads`, parsed into `articles` with `source_type = 'markdown'`).
-  - Import from URL (fetched via Readability + Turndown, saved as `articles` with `source_type = 'html'`, `source_uri = url`).
-- **v2 Extension Hook:** `articles.id` and `media_uploads.id` serve as stable foreign keys for future `kb_chunks` + `sqlite-vec` virtual tables (`vec_kb_chunks`) without breaking v1 schemas.
+### 6.3 Vector Indexing & Reranking Pipeline (`vectorIndex.ts`)
+- Splits KB `articles` into overlapping chunks in `kb_chunks`, embeds via the active `embedder` model into `vec_kb_chunks`, and supports `hybrid` (vector cosine distance + lexical overlap), `vector`, and `lexical` retrieval with optional `reranker` scoring.
+- Indexes `agents_memories` rows into `vec_agent_memories` when an Agent's Memory Store has an `embedder_model` assigned, enabling automatic semantic recall into prompts (`auto_recall = 1`).
 
 ---
 
-## 9. API Endpoints Specification (`/api/*`)
+## 7. Tooling, Skills, MCPs & Knowledge Base Security
 
-All endpoints validate request bodies with **Zod** and return structured JSON `{ data }` or `{ error, details }`.
+### 7.1 6-Step Sequential Tool Execution Pipeline
+When an agent issues `tool_calls`, tools run **sequentially**:
+1. **Authorization Check** (registered, enabled, assigned to calling agent).
+2. **Zod Input Validation** (`inputsSchema.safeParse`).
+3. **Typed Parsing**.
+4. **Human-in-the-Loop Approval Gate** (persists `pending_approval`, emits SSE `approval_required`, waits for `{ approved, note }`, injects `approval_note` into the tool reply).
+5. **Sandboxed Execution** (bounded by `tool_timeout_ms` for leaf tools).
+6. **Result Persistence & SSE Emission** (`tool_result`).
 
-- **Providers:** `GET /api/providers`, `POST /api/providers`, `GET /api/providers/:id`, `PATCH /api/providers/:id`, `DELETE /api/providers/:id`, `POST /api/providers/:id/fetch-models`, `POST /api/providers/:id/import-models`
-- **Models:** `GET /api/models` (supports `?provider=&type=&search=`), `POST /api/models`, `GET /api/models/:id`, `PATCH /api/models/:id`, `DELETE /api/models/:id`
-- **Agents:** `GET /api/agents` (filterable by `search`, `is_subagent`, `model`), `POST /api/agents`, `GET /api/agents/:id`, `PATCH /api/agents/:id`, `DELETE /api/agents/:id`, `POST /api/agents/preview-prompt` (renders Handlebars template with mock/real agent context)
-- **Tools:** `GET /api/tools`, `GET /api/tools/:id`, `PATCH /api/tools/:id` (toggle `require_approval` / `is_enabled`), `POST /api/tools/resync`
-- **Skills:** `GET /api/skills`, `POST /api/skills`, `POST /api/skills/import-url`, `POST /api/skills/upload`, `GET /api/skills/:id`, `PATCH /api/skills/:id`, `DELETE /api/skills/:id`
-- **MCPs:** `GET /api/mcps`, `POST /api/mcps`, `GET /api/mcps/:id`, `PATCH /api/mcps/:id`, `DELETE /api/mcps/:id`, `POST /api/mcps/:id/sync`
-- **Teams:** `GET /api/teams`, `POST /api/teams`, `GET /api/teams/:id`, `PATCH /api/teams/:id`, `DELETE /api/teams/:id`
-- **Sessions & Streaming Execution:**
-  - `GET /api/sessions`, `POST /api/sessions`, `GET /api/sessions/:id` (includes messages), `PATCH /api/sessions/:id`, `DELETE /api/sessions/:id`
-  - `POST /api/sessions/:id/runs` (starts execution with `{ prompt }` and streams **SSE** events)
-  - `GET /api/sessions/:id/events` (re-attach to active run SSE stream)
-  - `POST /api/sessions/:id/messages/:messageId/approve` (`{ approved: boolean, note?: string }`)
-  - `POST /api/sessions/:id/stop` (aborts active run via `AbortController`)
-- **Memories:** `GET /api/memories` (`?agent=&category=&tag=&search=`), `POST /api/memories`, `PATCH /api/memories/:id`, `DELETE /api/memories/:id`
-- **Knowledge Base:** CRUD endpoints for `/api/kb/categories` (flat + tree), `/api/kb/tags`, `/api/kb/articles` (search/category/tag filters), `/api/kb/articles/import-url`, `/api/kb/uploads`
+### 7.2 Pre-Made Tools (20 Built-In)
+`delegate_to`, `message_to`, `create_subagent` (strict tool subset least-privilege), `bash`, `read_file`, `list`, `update_file`, `find_in_file`, `replace_in_file`, `fetch_url` (SSRF-guarded Readability + Turndown), `search_web` (Brave/Tavily/Serper/SearXNG/DuckDuckGo), `add_memory`, `search_memories`, `update_memory`, `delete_memory`, `remind_me` (routes to system `memories_agent` with `memoryOwnerId`), `calculate` (`mathjs`), `knowledge_sql` (SQLite authorizer restricted strictly to KB tables; writes pause for approval), `use_skill`, and `run_skill_script`.
+
+### 7.3 Progressive-Disclosure Skills & MCP Servers
+- **Skills (`data/skills/<slug>/SKILL.md`):** Watched via `chokidar`; importable via raw `.md`, `.zip` archive, or URL; Tier-1 metadata in prompt, Tier-2 via `use_skill`, Tier-3 via `run_skill_script`.
+- **MCPs (`@modelcontextprotocol/sdk`):** Supports `stdio`, `streamable_http`, and `sse` with lazy connection pooling, idle cleanup, tool caching (`cached_tools`), per-agent `allowed_tools`, and `mcp__<name>__<tool>` namespacing.
+
+---
+
+## 8. API Endpoints & SSE Event Contract (`/api/*`)
+
+All endpoints validate inputs via **Zod** and return `{ data }` or `{ error, details }`:
+- **Providers:** `/api/providers`, `/api/providers/:id`, `/api/providers/:id/fetch-models`, `/api/providers/:id/import-models`
+- **Models:** `/api/models`, `/api/models/:id`
+- **Agents:** `/api/agents`, `/api/agents/:id`, `/api/agents/preview-prompt`, `GET/PUT /api/agents/:id/memory-config`
+- **Tools / Skills / MCPs:** `/api/tools`, `/api/tools/:id`, `/api/tools/resync`; `/api/skills`, `/api/skills/import-url`, `/api/skills/upload`, `/api/skills/:id`; `/api/mcps`, `/api/mcps/:id`, `/api/mcps/:id/sync`
+- **Teams:** `/api/teams`, `/api/teams/:id` (supports `output_contract`, `output_schema`, `canvas_layout`)
+- **Workflows & Canvas:**
+  - `GET /api/workflows`, `POST /api/workflows`, `GET /api/workflows/:id`, `PATCH /api/workflows/:id`, `DELETE /api/workflows/:id`
+  - `POST /api/workflows/:id/clone`, `POST /api/workflows/:id/validate`, `POST /api/workflows/validate-graph`
+  - `POST /api/workflows/:id/run` (auto-creates or reuses `sessionId`, streams SSE)
+  - `POST /api/canvas/sync-binding`, `DELETE /api/canvas/sync-binding`
+- **Sessions & Streaming:** `/api/sessions`, `/api/sessions/:id`, `POST /api/sessions/:id/runs`, `GET /api/sessions/:id/events`, `POST /api/sessions/:id/messages/:messageId/approve`, `POST /api/sessions/:id/stop`
+- **Memories & Knowledge Base:** `/api/memories`, `/api/memories/configs`, `POST /api/memories/reindex`, `/api/kb/categories`, `/api/kb/tags`, `/api/kb/articles`, `/api/kb/articles/import-url`, `/api/kb/uploads`, `POST /api/kb/reindex`, `POST /api/kb/search`
 - **Settings:** `GET /api/settings`, `PUT /api/settings/:key`
 
-### 9.1 SSE Event Contract
-Each SSE frame sends `event: <type>` and `data: <JSON>`:
+### 8.1 SSE Event Contract
+- `session_bound`: `{ sessionId, workflowId }`
 - `run_started`: `{ sessionId, runId, entryAgent }`
+- `node_started`: `{ workflowNodeId, nodeType, label, iteration }`
+- `node_completed`: `{ workflowNodeId, status, durationMs, outputPreview }`
+- `edge_traversed`: `{ edgeId, sourceNodeId, targetNodeId, handleId, condition }`
+- `loop_iteration`: `{ loopKey, iteration, maxIterations }`
 - `agent_handoff`: `{ fromAgent, toAgent, reason, invocationId }`
 - `reasoning_delta`: `{ messageId, agentName, delta }`
 - `token`: `{ messageId, agentName, delta }`
 - `tool_call`: `{ messageId, toolCallId, toolName, arguments, calledBy }`
-- `approval_required`: `{ messageId, toolCallId, toolName, arguments, calledBy }`
+- `approval_required`: `{ messageId, toolCallId, toolName, arguments, calledBy, workflowNodeId? }`
 - `tool_result`: `{ messageId, toolCallId, toolName, status, content, approvalNote }`
 - `usage`: `{ messageId, promptTokens, completionTokens }`
 - `error`: `{ message, code }`
@@ -521,57 +460,28 @@ Each SSE frame sends `event: <type>` and `data: <JSON>`:
 
 ---
 
-## 10. Frontend UI/UX Requirements
+## 9. Frontend UI/UX Specification
 
-### 10.1 Layout & Visual Design
-- **Navigation:** Fixed/collapsible **Left Sidebar** grouping sections cleanly:
-  - *Workspace:* Sessions (Chat)
-  - *Orchestration:* Teams, Agents, Memories
-  - *Capabilities:* Tools, Skills, MCPs
-  - *Infrastructure:* Providers, Models
-  - *Knowledge:* Categories, Tags, Articles
-  - *System:* Settings
-- **Theming (Dark Default + Light):**
-  - **Dark Theme (Default):** True blackish canvas (`#070709` / `#0c0c0f` surfaces, `#18181d` subtle borders, `#eceae4` warm off-white primary text, `#9e9b93` muted text) using **`"Times New Roman", Times, serif`** as the primary UI font (monospace preserved strictly for code blocks, JSON schemas, and tool payloads), comfortable reading line-height, and restrained contrast accents.
-  - **Light Theme:** Crisp warm-paper palette (`#faf9f6` / `#ffffff`, `#141414` ink) with theme toggle persisted in `localStorage` + `settings`.
-
-### 10.2 Dedicated CRUD Views (`LIST`, `CREATE`, `UPDATE`)
-Every core resource has distinct, dedicated routes/views (not cramped modals for complex forms):
-- **`LIST` View:** Search input, resource-specific filters (e.g., provider/type on Models, category/tags on Articles, agent on Memories), sortable clean table/grid, pagination, quick-action buttons.
-- **`CREATE` & `UPDATE` Views:** Full-page structured forms with inline Zod validation feedback:
-  - **Providers:** includes **Fetch & Select Models** interactive drawer/modal.
-  - **Agents:** includes **Live Handlebars Prompt Preview** panel (renders template live with sample/selected team context), parameter controls, contact multi-select, tool/skill/MCP (`allowed_tools`) pickers, and JSON Schema validator when `output_type = 'json'`.
-  - **Teams:** workflow selector (`orchestrator`, `sequential`, `router`, `custom_dag`), ordered drag/button member list for `sequential`, and **Custom DAG Editor** (visual node/edge builder with conditional rules) when `workflow_type = 'custom_dag'`.
-
-### 10.3 Real-Time Session Chat View
-- **Execution Trace Header / Side Drawer:** Shows the active team workflow mode, currently executing agent, delegation chain (`Planner → Researcher → bash`), and token count.
-- **Streaming Message Stream:**
-  - Streams assistant tokens live.
-  - **Collapsible Reasoning Block** (`is_reasoner` thinking trace).
-  - **Tool Call Cards:** Displays arguments, caller agent (`called_by`), execution status badge, and formatted result.
-  - **Inline Approval Card:** When `status === 'pending_approval'`, renders **Approve** / **Reject** buttons plus an **optional text input** (`approval_note`) whose value is injected back into the tool message for the calling agent.
-  - **Stop Generation** button active while streaming.
+1. **Workspace Layout & Theming:**
+   - **Collapsible Main Left Sidebar:** Can collapse to a compact icon rail (`w-14`) or expand (`w-64`), grouping *Workspace* (`Sessions`), *Orchestration* (`Workflows`, `Teams`, `Agents`, `Memories`), *Capabilities* (`Tools`, `Skills`, `MCPs`), *Infrastructure* (`Providers`, `Models`), *Knowledge Base* (`Articles`, `Categories`, `Tags`), and *System* (`Settings`).
+   - **Maximized Content Viewport:** Desktop horizontal breadcrumb bar is omitted so views—especially the full-height Visual Workflow Studio—maximize vertical screen real estate (mobile retains a compact drawer header).
+   - **Editorial Typography & Themes:** Dark default (`#070709`/`#0c0c0f`) + Light warm-paper theme (`#faf9f6`), using `"Times New Roman", Times, Georgia, serif` with monospace strictly for technical code/JSON/IDs.
+2. **Visual Workflow Studio (`Orchestration → Workflows`):**
+   - **Collapsible Left Node Library (`NodePalette`):** Searchable catalog of existing & new nodes, collapsible to a slim vertical rail.
+   - **React Flow v13 Canvas:** Multi-layer switcher (`All Layers`, `Execution Flow`, `Architecture`), Undo/Redo, `@dagrejs/dagre` Auto-Layout, Graph Validation, JSON Export/Import, Save / Save Copy, and **Test Workflow** button beside Save.
+   - **Collapsible Right Inspector (`InspectorDrawer`):** Context-sensitive node/edge configuration, per-node overrides, `If-Else` case editor, Memory Store config, and Knowledge Retriever reindex/search tester, collapsible to a slim vertical rail.
+   - **Floating Test & Chat Popup Window (`WorkflowTestChatWindow`):** Toggled from the **Test Workflow** button beside Save; draggable over the canvas, maintains multi-turn workflow chat across the same session (`New Chat` reset button, `Stop` control, inline tool approval cards, live node trace strip), and closes/hides via its small **`X`** button while preserving state.
 
 ---
 
-## 11. Testing Strategy & Fake LLM Provider (`tests/`)
+## 10. Testing & Acceptance Criteria
 
-All tests reside exclusively in `/tests/` and execute via **Vitest + Supertest** (`npm test`) using the built-in **Scriptable Fake LLM Provider** (zero external API keys required):
-
-1. **Fake LLM Provider (`src/server/providers/fake.ts`):**
-   - Supports simulated async token & reasoning streaming (`reasoning_delta` + `token`).
-   - Supports a **deterministic script queue** (in tests) and keyword/echo fallback (in manual local dev): can emit single/multiple `tool_calls`, structured JSON conforming to `output_schema`, or plain text.
-2. **Required Test Suites in `tests/`:**
-   - `tests/db/schema-triggers.test.ts`: Tests FK cascades/restricts, `agents.model` `type = 'llm'` trigger, `memories_agent` delete protection, `categories` cycle & branch-uniqueness recursive CTE triggers, `agent_contacts` self-check, `articles_tags` PK.
-   - `tests/tools/pipeline.test.ts`: Tests directory sync, all 6 tool execution steps (hallucinated tool rejection + tool list reminder, Zod validation error reply, sequential multi-tool turns, `require_approval` pause + approve/reject with injected `approval_note`, `knowledge_sql` table-allowlist security blocking `providers`/`sessions`).
-   - `tests/engine/workflows.test.ts`: Tests `orchestrator` (`delegate_to`, `message_to`), `sequential`, `router`, `custom_dag`, `invocation_id` isolation, `max_delegation_depth` / `max_tool_steps` guards, `create_subagent` tool subset restriction, and `remind_me` → `memories_agent` owner scoping.
-   - `tests/skills-mcps/integrations.test.ts`: Tests `SKILL.md` progressive disclosure (`use_skill`, `run_skill_script`), and mock `stdio`/HTTP MCP tool discovery + `mcp__` namespacing + `allowed_tools` filtering.
-   - `tests/api/routes.test.ts`: Supertest end-to-end API coverage for all CRUD routes, model fetch/import, KB markdown/URL import, and SSE streaming + approval resume.
-
----
-
-## 12. Non-Functional Requirements & Acceptance Criteria
-
-- **Single Port Dev/Prod:** Express serves API routes + Vite dev middleware (or built SPA assets in production) on port `3000`.
-- **Clean Error Handling:** No silent crashes; malformed LLM outputs, broken MCP connections, or aborted SSE streams update `messages.status = 'error'` cleanly and surface actionable messages in the UI.
-- **Verification Gate:** TypeScript compiles cleanly (`npm run build`), lint passes, and `npm test` executes the entire `tests/` suite green using the Fake LLM Provider.
+- **Single Port Runtime:** Express serves `/api/*` + Vite dev middleware (or production `dist/`) on a single HTTP port (`3000` default).
+- **Automated Test Suites (`npm test` via Vitest + Supertest):**
+  1. `tests/db/schema-triggers.test.ts`: Core FKs, model type triggers, system agent protection, category cycle/branch triggers.
+  2. `tests/db/v2-schema-workflows.test.ts`: `agents_memory_configs` 1:1 & embedder/reranker triggers, `workflows` CRUD, `sessions` targeting `workflow` vs `team`, `kb_chunks` + `sqlite-vec` search.
+  3. `tests/tools/pipeline.test.ts`: 6-step tool pipeline, approvals, notes, and `knowledge_sql` table guards.
+  4. `tests/engine/workflows.test.ts`: Multi-agent `orchestrator`, `sequential`, `router`, `custom_dag`, subagent subset checks, `remind_me` memory isolation.
+  5. `tests/engine/workflow-canvas-runner.test.ts`: Multi-team chaining, `If-Else` evaluators (`json_path`, `regex`, `keyword`, `numeric_compare`, `llm_rubric`), bounded loops (`maxIterations`), node overrides, vector retrieval & reranking.
+  6. `tests/api/routes.test.ts` & `tests/api/workflows-routes.test.ts`: End-to-end REST CRUD, model discovery/import, canvas sync bindings, graph validation, and direct SSE workflow runs.
+- **Verification Gate:** `npm run build`, `npm run lint` (`tsc --noEmit`), and `npm test` must all pass with zero errors.
